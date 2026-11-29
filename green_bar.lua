@@ -36,7 +36,6 @@ cons[1]=RS.RenderStepped:Connect(function(dt) t+=dt fr+=1 acc+=dt
 	acl.Size=UDim2.new(.3+math.sin(t*2)*.25,0,0,2)
 	sg.Offset=Vector2.new((t*.6)%1.6*2-1.6,0)
 	glow.ImageTransparency=h.Visible and .55+(math.sin(t*1.5*math.pi)+1)*.15 or 1 end)
-cons[2]=UIS.InputBegan:Connect(function(i,p) if not p and i.KeyCode==Enum.KeyCode.RightShift then h.Visible=not h.Visible if not h.Visible then set_menu(false) end end end)
 local menu=new("Frame",gui,{AnchorPoint=Vector2.new(.5,0),Position=UDim2.new(.5,0,0,68),Size=UDim2.fromOffset(420,0),BackgroundColor3=Color3.fromRGB(10,30,16),BorderSizePixel=0,ClipsDescendants=true,Visible=false})
 new("UIStroke",menu,{Color=Color3.fromRGB(0,100,30)})
 local list=new("ScrollingFrame",menu,{Position=UDim2.fromOffset(8,8),Size=UDim2.new(1,-16,1,-16),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,ScrollBarImageColor3=Color3.fromRGB(0,140,45),AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=UDim2.new()})
@@ -47,6 +46,7 @@ local function set_menu(v) open=v
 	local tw=TS:Create(menu,TweenInfo.new(.25,Enum.EasingStyle.Quint),{Size=UDim2.fromOffset(420,v and 220 or 0)}) tw:Play()
 	if not v then tw.Completed:Once(function() if not open then menu.Visible=false end end) end end
 cons[3]=h.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then set_menu(not open) end end)
+cons[2]=UIS.InputBegan:Connect(function(i,p) if not p and i.KeyCode==Enum.KeyCode.RightShift then h.Visible=not h.Visible if not h.Visible then set_menu(false) end end end)
 local function toggle(name,cb) local on=false
 	local b=new("TextButton",list,{Size=UDim2.new(1,0,0,26),BackgroundColor3=Color3.fromRGB(0,55,18),BorderSizePixel=0,AutoButtonColor=false,Font=Enum.Font.GothamMedium,TextSize=12,TextColor3=Color3.fromRGB(220,255,225),TextXAlignment=Enum.TextXAlignment.Left,Text="   "..name})
 	local dot=new("Frame",b,{AnchorPoint=Vector2.new(1,.5),Position=UDim2.new(1,-8,.5,0),Size=UDim2.fromOffset(10,10),BackgroundColor3=Color3.fromRGB(40,40,40),BorderSizePixel=0})
