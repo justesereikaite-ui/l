@@ -2,10 +2,10 @@
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 
-local BAR_WIDTH = 300
-local BAR_HEIGHT = 6
-local BAR_TOP_OFFSET = 8
-local BAR_COLOR = Color3.fromRGB(0, 255, 90)
+local BAR_WIDTH = 420
+local BAR_HEIGHT = 12
+local BAR_TOP_OFFSET = 40
+local BAR_COLOR = Color3.fromRGB(0, 100, 30)
 
 if getgenv then
 	if getgenv().GreenBarGui then
@@ -40,9 +40,6 @@ bar.BorderSizePixel = 0
 bar.Active = false
 bar.Parent = gui
 
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(1, 0)
-corner.Parent = bar
 
 gui.Parent = pick_parent()
 
