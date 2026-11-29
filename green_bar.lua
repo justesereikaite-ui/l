@@ -14,7 +14,7 @@ local sh=new("Frame",bar,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(
 local sg=new("UIGradient",sh,{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.4,1),NumberSequenceKeypoint.new(.5,.75),NumberSequenceKeypoint.new(.6,1),NumberSequenceKeypoint.new(1,1)})})
 local lbl=new("TextLabel",h,{Position=UDim2.new(0,0,1,4),Size=UDim2.new(1,0,0,14),BackgroundTransparency=1,Font=Enum.Font.GothamBold,TextSize=12,TextColor3=Color3.fromRGB(90,200,110),TextStrokeTransparency=.5,Text=""})
 local sc=new("UIScale",h,{})
-cons={}
+local cons={}
 cons[6]=h.MouseEnter:Connect(function() TS:Create(sc,TweenInfo.new(.15),{Scale=1.06}):Play() end)
 cons[7]=h.MouseLeave:Connect(function() TS:Create(sc,TweenInfo.new(.15),{Scale=1}):Play() end)
 gui.Parent=parent
