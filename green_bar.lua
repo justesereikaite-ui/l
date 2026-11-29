@@ -5,13 +5,14 @@ if env.GreenBar then pcall(env.GreenBar) end
 local function new(c,p,props) local o=Instance.new(c) for k,v in pairs(props) do o[k]=v end o.Parent=p return o end
 local parent=(gethui and gethui()) or game:GetService("CoreGui")
 local gui=new("ScreenGui",nil,{Name="GreenBar",ResetOnSpawn=false,IgnoreGuiInset=true,DisplayOrder=999999})
-local h=new("Frame",gui,{AnchorPoint=Vector2.new(.5,0),Position=UDim2.new(.5,0,0,20),Size=UDim2.fromOffset(420,12),BackgroundTransparency=1,Active=true})
+local h=new("Frame",gui,{AnchorPoint=Vector2.new(.5,0),Position=UDim2.new(.5,0,0,20),Size=UDim2.fromOffset(420,22),BackgroundTransparency=1,Active=true})
 local glow=new("ImageLabel",h,{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.new(1,40,1,40),BackgroundTransparency=1,Image="rbxassetid://5028857084",ImageColor3=Color3.fromRGB(0,140,45),ImageTransparency=1,ScaleType=Enum.ScaleType.Slice,SliceCenter=Rect.new(24,24,276,276)})
 local bar=new("Frame",h,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,ClipsDescendants=true,ZIndex=2})
 new("UIGradient",bar,{Rotation=90,Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.fromRGB(40,170,70)),ColorSequenceKeypoint.new(.45,Color3.fromRGB(0,100,30)),ColorSequenceKeypoint.new(1,Color3.fromRGB(0,55,18))})})
 new("UIStroke",bar,{Color=Color3.fromRGB(0,35,12)})
 local sh=new("Frame",bar,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=3})
 local sg=new("UIGradient",sh,{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.4,1),NumberSequenceKeypoint.new(.5,.75),NumberSequenceKeypoint.new(.6,1),NumberSequenceKeypoint.new(1,1)})})
+new("TextLabel",bar,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Font=Enum.Font.GothamBlack,TextSize=14,TextColor3=Color3.fromRGB(220,255,225),TextStrokeTransparency=.4,Text="IRISH HUB",ZIndex=4})
 local lbl=new("TextLabel",h,{Position=UDim2.new(0,0,1,4),Size=UDim2.new(1,0,0,14),BackgroundTransparency=1,Font=Enum.Font.GothamBold,TextSize=12,TextColor3=Color3.fromRGB(90,200,110),TextStrokeTransparency=.5,Text=""})
 local sc=new("UIScale",h,{})
 local cons={}
