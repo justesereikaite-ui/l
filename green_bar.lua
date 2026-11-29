@@ -12,11 +12,19 @@ new("UIGradient",bar,{Rotation=90,Color=ColorSequence.new({ColorSequenceKeypoint
 new("UIStroke",bar,{Color=Color3.fromRGB(0,35,12)})
 local sh=new("Frame",bar,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=3})
 local sg=new("UIGradient",sh,{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.4,1),NumberSequenceKeypoint.new(.5,.75),NumberSequenceKeypoint.new(.6,1),NumberSequenceKeypoint.new(1,1)})})
+local lbl=new("TextLabel",h,{Position=UDim2.new(0,0,1,4),Size=UDim2.new(1,0,0,14),BackgroundTransparency=1,Font=Enum.Font.GothamBold,TextSize=12,TextColor3=Color3.fromRGB(90,200,110),TextStrokeTransparency=.5,Text=""})
+local sc=new("UIScale",h,{})
+cons={}
+cons[6]=h.MouseEnter:Connect(function() TS:Create(sc,TweenInfo.new(.15),{Scale=1.06}):Play() end)
+cons[7]=h.MouseLeave:Connect(function() TS:Create(sc,TweenInfo.new(.15),{Scale=1}):Play() end)
 gui.Parent=parent
 TS:Create(h,TweenInfo.new(.5,Enum.EasingStyle.Quint),{Position=UDim2.new(.5,0,0,40)}):Play()
 
-local cons,t,drag,ds,sp={},0
-cons[1]=RS.RenderStepped:Connect(function(dt) t+=dt
+local t,fr,acc,drag,ds,sp=0,0,0
+local ST=game:GetService("Stats")
+cons[1]=RS.RenderStepped:Connect(function(dt) t+=dt fr+=1 acc+=dt
+	if acc>=.5 then local ok,pg=pcall(function() return math.floor(ST.Network.ServerStatsItem["Data Ping"]:GetValue()) end)
+		lbl.Text=("%d FPS  •  %s ms  •  %s"):format(fr/acc,ok and pg or "?",os.date("%H:%M")) fr,acc=0,0 end
 	sg.Offset=Vector2.new((t*.6)%1.6*2-1.6,0)
 	glow.ImageTransparency=h.Visible and .55+(math.sin(t*1.5*math.pi)+1)*.15 or 1 end)
 cons[2]=UIS.InputBegan:Connect(function(i,p) if not p and i.KeyCode==Enum.KeyCode.RightShift then h.Visible=not h.Visible end end)
