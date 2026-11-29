@@ -13,6 +13,7 @@ new("UIStroke",bar,{Color=Color3.fromRGB(0,35,12)})
 local sh=new("Frame",bar,{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=3})
 local sg=new("UIGradient",sh,{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.4,1),NumberSequenceKeypoint.new(.5,.75),NumberSequenceKeypoint.new(.6,1),NumberSequenceKeypoint.new(1,1)})})
 new("TextLabel",bar,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Font=Enum.Font.GothamBlack,TextSize=14,TextColor3=Color3.fromRGB(220,255,225),TextStrokeTransparency=.4,Text="IRISH HUB",ZIndex=4})
+new("TextLabel",bar,{Position=UDim2.fromOffset(6,0),Size=UDim2.new(0,20,1,0),BackgroundTransparency=1,TextSize=16,Text="🍀",ZIndex=4})
 local lbl=new("TextLabel",h,{Position=UDim2.new(0,0,1,4),Size=UDim2.new(1,0,0,14),BackgroundTransparency=1,Font=Enum.Font.GothamBold,TextSize=12,TextColor3=Color3.fromRGB(90,200,110),TextStrokeTransparency=.5,Text=""})
 local sc=new("UIScale",h,{})
 local cons={}
