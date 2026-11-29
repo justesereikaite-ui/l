@@ -36,46 +36,64 @@ cons[1]=RS.RenderStepped:Connect(function(dt) t+=dt fr+=1 acc+=dt
 	acl.Size=UDim2.new(.3+math.sin(t*2)*.25,0,0,2)
 	sg.Offset=Vector2.new((t*.6)%1.6*2-1.6,0)
 	glow.ImageTransparency=h.Visible and .55+(math.sin(t*1.5*math.pi)+1)*.15 or 1 end)
-local G1,G2,G3,TXT=Color3.fromRGB(8,22,12),Color3.fromRGB(0,55,18),Color3.fromRGB(90,255,120),Color3.fromRGB(220,255,225)
+local BG,BG2,BG3,LN,AC,TX,TD=Color3.fromRGB(12,12,12),Color3.fromRGB(18,18,18),Color3.fromRGB(26,26,26),Color3.fromRGB(38,38,38),Color3.fromRGB(70,200,90),Color3.fromRGB(215,215,215),Color3.fromRGB(120,120,120)
+local F,FB=Enum.Font.Code,Enum.Font.RobotoMono
 local FULL=UDim2.new(.92,0,1,-90)
-local menu=new("Frame",gui,{AnchorPoint=Vector2.new(.5,0),Position=UDim2.new(.5,0,0,70),Size=UDim2.new(.92,0,0,0),BackgroundColor3=G1,BackgroundTransparency=.08,BorderSizePixel=0,ClipsDescendants=true,Visible=false})
-new("UIStroke",menu,{Color=Color3.fromRGB(0,100,30),Thickness=1.5})
-new("UIGradient",menu,{Rotation=90,Transparency=NumberSequence.new(0,.15)})
-local side=new("Frame",menu,{Size=UDim2.new(0,150,1,0),BackgroundColor3=Color3.fromRGB(4,14,8),BorderSizePixel=0})
-new("TextLabel",side,{Position=UDim2.fromOffset(0,10),Size=UDim2.new(1,0,0,30),BackgroundTransparency=1,Font=Enum.Font.GothamBold,TextSize=18,TextColor3=G3,Text="🍀 irish.lol"})
-local tabs=new("Frame",side,{Position=UDim2.fromOffset(10,52),Size=UDim2.new(1,-20,1,-62),BackgroundTransparency=1})
-new("UIListLayout",tabs,{Padding=UDim.new(0,4)})
-local pages=new("Frame",menu,{Position=UDim2.fromOffset(162,12),Size=UDim2.new(1,-174,1,-24),BackgroundTransparency=1})
-local close=new("TextButton",menu,{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-8,0,8),Size=UDim2.fromOffset(24,24),BackgroundColor3=G2,BorderSizePixel=0,Font=Enum.Font.GothamBold,TextSize=14,TextColor3=TXT,Text="×",ZIndex=5})
+local function box(p,props) local f=new("Frame",p,props) f.BorderSizePixel=0 new("UIStroke",f,{Color=LN}) return f end
+local menu=box(gui,{AnchorPoint=Vector2.new(.5,0),Position=UDim2.new(.5,0,0,70),Size=UDim2.new(.92,0,0,0),BackgroundColor3=BG,ClipsDescendants=true,Visible=false})
+new("UIGradient",new("Frame",menu,{Size=UDim2.new(1,0,0,2),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0,ZIndex=3}),{Color=ColorSequence.new(Color3.fromRGB(0,90,30),AC)})
+local top=new("Frame",menu,{Position=UDim2.fromOffset(0,2),Size=UDim2.new(1,0,0,30),BackgroundColor3=BG2,BorderSizePixel=0})
+new("TextLabel",top,{Position=UDim2.fromOffset(10,0),Size=UDim2.new(0,120,1,0),BackgroundTransparency=1,Font=FB,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,RichText=true,TextColor3=TX,Text='irish<font color="#46C85A">.lol</font>'})
+local tabs=new("Frame",top,{Position=UDim2.fromOffset(130,0),Size=UDim2.new(1,-170,1,0),BackgroundTransparency=1})
+new("UIListLayout",tabs,{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,2)})
+local close=new("TextButton",top,{AnchorPoint=Vector2.new(1,0),Position=UDim2.new(1,-6,0,0),Size=UDim2.fromOffset(24,30),BackgroundTransparency=1,Font=F,TextSize=14,TextColor3=TD,Text="x"})
+local pages=new("Frame",menu,{Position=UDim2.fromOffset(8,40),Size=UDim2.new(1,-16,1,-48),BackgroundTransparency=1})
 local open,cur=false
 local function set_menu(v) open=v
 	if v then menu.Visible=true end
-	local tw=TS:Create(menu,TweenInfo.new(.35,Enum.EasingStyle.Quint),{Size=v and FULL or UDim2.new(.92,0,0,0)}) tw:Play()
+	local tw=TS:Create(menu,TweenInfo.new(.3,Enum.EasingStyle.Quint),{Size=v and FULL or UDim2.new(.92,0,0,0)}) tw:Play()
 	if not v then tw.Completed:Once(function() if not open then menu.Visible=false end end) end end
 close.MouseButton1Click:Connect(function() set_menu(false) end)
 local function tab(name)
-	local pg=new("ScrollingFrame",pages,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=2,ScrollBarImageColor3=G3,AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=UDim2.new(),Visible=false})
-	new("UIListLayout",pg,{Padding=UDim.new(0,6)})
-	new("TextLabel",pg,{Size=UDim2.new(1,0,0,30),BackgroundTransparency=1,Font=Enum.Font.GothamBold,TextSize=20,TextXAlignment=Enum.TextXAlignment.Left,TextColor3=TXT,Text=name})
-	local b=new("TextButton",tabs,{Size=UDim2.new(1,0,0,30),BackgroundColor3=G2,BackgroundTransparency=1,BorderSizePixel=0,AutoButtonColor=false,Font=Enum.Font.GothamMedium,TextSize=13,TextColor3=Color3.fromRGB(150,190,160),TextXAlignment=Enum.TextXAlignment.Left,Text="  "..name})
-	local bar2=new("Frame",b,{Size=UDim2.new(0,2,1,0),BackgroundColor3=G3,BorderSizePixel=0,Visible=false})
-	local function sel() if cur then cur.pg.Visible=false cur.bar.Visible=false TS:Create(cur.b,TweenInfo.new(.15),{BackgroundTransparency=1,TextColor3=Color3.fromRGB(150,190,160)}):Play() end
-		cur={pg=pg,b=b,bar=bar2} pg.Visible=true bar2.Visible=true TS:Create(b,TweenInfo.new(.15),{BackgroundTransparency=.3,TextColor3=TXT}):Play() end
+	local pg=new("Frame",pages,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false})
+	local cols={}
+	for c=0,1 do local col=new("ScrollingFrame",pg,{Position=UDim2.new(c*.5,c*4,0,0),Size=UDim2.new(.5,-4,1,0),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=0,AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=UDim2.new()})
+		new("UIListLayout",col,{Padding=UDim.new(0,8)}) cols[c+1]=col end
+	local b=new("TextButton",tabs,{Size=UDim2.new(0,80,1,0),BackgroundColor3=BG,BackgroundTransparency=1,BorderSizePixel=0,AutoButtonColor=false,Font=F,TextSize=13,TextColor3=TD,Text=name:lower()})
+	local u=new("Frame",b,{AnchorPoint=Vector2.new(.5,1),Position=UDim2.fromScale(.5,1),Size=UDim2.new(0,0,0,1),BackgroundColor3=AC,BorderSizePixel=0})
+	local function sel() if cur then cur.pg.Visible=false TS:Create(cur.u,TweenInfo.new(.15),{Size=UDim2.new(0,0,0,1)}):Play() cur.b.TextColor3=TD cur.b.BackgroundTransparency=1 end
+		cur={pg=pg,b=b,u=u} pg.Visible=true b.TextColor3=TX b.BackgroundTransparency=0 TS:Create(u,TweenInfo.new(.15),{Size=UDim2.new(1,0,0,1)}):Play() end
 	b.MouseButton1Click:Connect(sel) if not cur then sel() end
 	local T={}
-	function T.toggle(name,cb) local on=false
-		local r=new("TextButton",pg,{Size=UDim2.new(1,-6,0,34),BackgroundColor3=G2,BackgroundTransparency=.4,BorderSizePixel=0,AutoButtonColor=false,Font=Enum.Font.GothamMedium,TextSize=13,TextColor3=TXT,TextXAlignment=Enum.TextXAlignment.Left,Text="   "..name})
-		local sw=new("Frame",r,{AnchorPoint=Vector2.new(1,.5),Position=UDim2.new(1,-10,.5,0),Size=UDim2.fromOffset(34,16),BackgroundColor3=Color3.fromRGB(30,40,32),BorderSizePixel=0})
-		local k=new("Frame",sw,{Position=UDim2.fromOffset(2,2),Size=UDim2.fromOffset(12,12),BackgroundColor3=Color3.fromRGB(120,130,120),BorderSizePixel=0})
-		r.MouseButton1Click:Connect(function() on=not on local ti=TweenInfo.new(.15)
-			TS:Create(k,ti,{Position=UDim2.fromOffset(on and 20 or 2,2),BackgroundColor3=on and G3 or Color3.fromRGB(120,130,120)}):Play()
-			TS:Create(sw,ti,{BackgroundColor3=on and Color3.fromRGB(0,90,30) or Color3.fromRGB(30,40,32)}):Play() pcall(cb,on) end) end
-	function T.button(name,cb)
-		local r=new("TextButton",pg,{Size=UDim2.new(1,-6,0,34),BackgroundColor3=Color3.fromRGB(0,90,30),BorderSizePixel=0,Font=Enum.Font.GothamBold,TextSize=13,TextColor3=TXT,Text=name})
-		r.MouseButton1Click:Connect(function() pcall(cb) end) end
+	function T.section(title,side)
+		local sec=box(cols[side or 1],{Size=UDim2.new(1,0,0,0),AutomaticSize=Enum.AutomaticSize.Y,BackgroundColor3=BG2})
+		new("UIPadding",sec,{PaddingTop=UDim.new(0,6),PaddingBottom=UDim.new(0,8),PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,8)})
+		new("UIListLayout",sec,{Padding=UDim.new(0,6)})
+		new("TextLabel",sec,{Position=UDim2.fromOffset(0,-16),Size=UDim2.new(1,0,0,14),BackgroundTransparency=1,Font=F,TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,TextColor3=AC,Text=title:lower()}).Parent=sec
+		local S={}
+		function S.toggle(n,cb) local on=false
+			local r=new("TextButton",sec,{Size=UDim2.new(1,0,0,16),BackgroundTransparency=1,Font=F,TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,TextColor3=TD,Text="      "..n})
+			local ck=box(r,{AnchorPoint=Vector2.new(0,.5),Position=UDim2.fromScale(0,.5),Size=UDim2.fromOffset(10,10),BackgroundColor3=BG3})
+			r.MouseButton1Click:Connect(function() on=not on TS:Create(ck,TweenInfo.new(.12),{BackgroundColor3=on and AC or BG3}):Play() r.TextColor3=on and TX or TD pcall(cb,on) end) end
+		function S.slider(n,mn,mx,def,cb) local v=def
+			local r=new("Frame",sec,{Size=UDim2.new(1,0,0,28),BackgroundTransparency=1})
+			local l=new("TextLabel",r,{Size=UDim2.new(1,0,0,14),BackgroundTransparency=1,Font=F,TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,TextColor3=TD,Text=n})
+			local vl=new("TextLabel",r,{Size=UDim2.new(1,0,0,14),BackgroundTransparency=1,Font=F,TextSize=12,TextXAlignment=Enum.TextXAlignment.Right,TextColor3=TX,Text=tostring(v)})
+			local tr=box(r,{Position=UDim2.fromOffset(0,18),Size=UDim2.new(1,0,0,8),BackgroundColor3=BG3,Active=true})
+			local fl=new("Frame",tr,{Size=UDim2.fromScale((v-mn)/(mx-mn),1),BackgroundColor3=AC,BorderSizePixel=0})
+			local dn=false
+			local function upd(x) local a=math.clamp((x-tr.AbsolutePosition.X)/tr.AbsoluteSize.X,0,1) v=math.floor(mn+(mx-mn)*a+.5) fl.Size=UDim2.fromScale(a,1) vl.Text=tostring(v) pcall(cb,v) end
+			tr.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then dn=true upd(i.Position.X) end end)
+			cons[{}]=(UIS.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then dn=false end end))
+			cons[{}]=(UIS.InputChanged:Connect(function(i) if dn and (i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch) then upd(i.Position.X) end end)) end
+		function S.button(n,cb)
+			local r=box(sec,{Size=UDim2.new(1,0,0,20),BackgroundColor3=BG3})
+			local bt=new("TextButton",r,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Font=F,TextSize=12,TextColor3=TX,Text=n})
+			bt.MouseButton1Click:Connect(function() r.BackgroundColor3=Color3.fromRGB(0,70,25) TS:Create(r,TweenInfo.new(.3),{BackgroundColor3=BG3}):Play() pcall(cb) end) end
+		return S end
 	return T end
 local TABS={} for _,n in ipairs({"Main","Player","Visuals","Misc","Settings"}) do TABS[n]=tab(n) end
 cons[3]=h.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then set_menu(not open) end end)
 cons[2]=UIS.InputBegan:Connect(function(i,p) if not p and i.KeyCode==Enum.KeyCode.RightShift then h.Visible=not h.Visible if not h.Visible then set_menu(false) end end end)
 env.IrishTabs=TABS
-env.GreenBar=function() for _,c in ipairs(cons) do c:Disconnect() end gui:Destroy() end
+env.GreenBar=function() for _,c in pairs(cons) do c:Disconnect() end gui:Destroy() end
