@@ -17,6 +17,7 @@ local title=new("TextLabel",bar,{Position=UDim2.fromOffset(30,0),Size=UDim2.new(
 local clover=new("TextLabel",bar,{Position=UDim2.fromOffset(6,0),Size=UDim2.new(0,20,1,0),BackgroundTransparency=1,TextSize=16,Text="🍀",ZIndex=4})
 local lbl=new("TextLabel",bar,{Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,-8,1,0),BackgroundTransparency=1,Font=Enum.Font.GothamMedium,TextSize=11,TextXAlignment=Enum.TextXAlignment.Right,RichText=true,TextColor3=Color3.fromRGB(180,230,190),TextStrokeTransparency=.6,Text="",ZIndex=4})
 local cs=new("UIScale",clover,{})
+local acl=new("Frame",bar,{AnchorPoint=Vector2.new(.5,1),Position=UDim2.fromScale(.5,1),Size=UDim2.new(0,0,0,2),BackgroundColor3=Color3.fromRGB(90,255,120),BorderSizePixel=0,ZIndex=5})
 local sc=new("UIScale",h,{})
 local cons={}
 cons[6]=h.MouseEnter:Connect(function() TS:Create(sc,TweenInfo.new(.15),{Scale=1.06}):Play() end)
@@ -32,6 +33,7 @@ cons[1]=RS.RenderStepped:Connect(function(dt) t+=dt fr+=1 acc+=dt
 		local f=fr/acc local c=f>=50 and "#7CFF8A" or f>=30 and "#FFD45A" or "#FF5A5A"
 		lbl.Text=('<font color="%s">%d fps</font>  ·  %s ms  ·  %s'):format(c,f,ok and pg or "?",os.date("%H:%M")) fr,acc=0,0 end
 	clover.Rotation=(t*180)%360 cs.Scale=1+math.sin(t*4)*.08
+	acl.Size=UDim2.new(.3+math.sin(t*2)*.25,0,0,2)
 	sg.Offset=Vector2.new((t*.6)%1.6*2-1.6,0)
 	glow.ImageTransparency=h.Visible and .55+(math.sin(t*1.5*math.pi)+1)*.15 or 1 end)
 cons[2]=UIS.InputBegan:Connect(function(i,p) if not p and i.KeyCode==Enum.KeyCode.RightShift then h.Visible=not h.Visible end end)
