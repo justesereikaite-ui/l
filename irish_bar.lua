@@ -1910,6 +1910,62 @@ addExpandableToggle("main", "riot", false, function(on)
 	end
 end, true)
 
+-- translocate (main): cycle of a 300 stud up-and-down sway (0.2 ms), then 5.6 studs under the
+-- ground for 0.3 ms, repeating; positions are relative to where you were, off puts you back
+local TRANSLOCATE_HEIGHT = 300
+local TRANSLOCATE_SWAY_TIME = 0.0002  -- 0.2 ms
+local TRANSLOCATE_DEPTH = 5.6
+local TRANSLOCATE_HOLD_TIME = 0.0003  -- 0.3 ms
+local translocateConnection: RBXScriptConnection? = nil
+local translocateReturn: CFrame? = nil
+
+local function stopTranslocate()
+	if translocateConnection then
+		translocateConnection:Disconnect()
+		translocateConnection = nil
+	end
+	local rootPart = getRootPart()
+	if rootPart and translocateReturn then
+		rootPart.AssemblyLinearVelocity = Vector3.zero
+		rootPart.CFrame = translocateReturn
+	end
+	translocateReturn = nil
+end
+
+local function startTranslocate()
+	stopTranslocate()
+	local rootPart = getRootPart()
+	if not rootPart then
+		return
+	end
+	translocateReturn = rootPart.CFrame
+	local base = rootPart.Position
+	local cycle = TRANSLOCATE_SWAY_TIME + TRANSLOCATE_HOLD_TIME
+	local elapsed = 0
+	translocateConnection = RunService.Heartbeat:Connect(function(dt: number)
+		local part = getRootPart()
+		if not part then
+			return
+		end
+		elapsed += dt
+		local phase = elapsed % cycle
+		local height = if phase < TRANSLOCATE_SWAY_TIME
+			then math.sin(phase / TRANSLOCATE_SWAY_TIME * math.pi) * TRANSLOCATE_HEIGHT
+			else -TRANSLOCATE_DEPTH
+		part.AssemblyLinearVelocity = Vector3.zero
+		part.CFrame = CFrame.new(base + Vector3.new(0, height, 0)) * part.CFrame.Rotation
+	end)
+	table.insert(connections, translocateConnection :: RBXScriptConnection)
+end
+
+addExpandableToggle("main", "translocate", false, function(on)
+	if on then
+		startTranslocate()
+	else
+		stopTranslocate()
+	end
+end, true)
+
 addExpandableToggle("main", "kick", false, function(on)
 	if kickConnection then
 		kickConnection:Disconnect()
