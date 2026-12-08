@@ -1466,8 +1466,8 @@ end
 
 -- ── glass square, bottom left of the screen ───────────────────────────
 
-local GLASS_SIZE = 150
-local GLASS_HEIGHT = 110
+local GLASS_SIZE = 180
+local GLASS_HEIGHT = 80
 local glass = make("Frame", {
 	Name = "GlassSquare",
 	AnchorPoint = Vector2.new(0, 1),
