@@ -1466,7 +1466,7 @@ end
 
 -- ── glass square, bottom left of the screen ───────────────────────────
 
-local GLASS_SIZE = 90
+local GLASS_SIZE = 150
 local GLASS_HEIGHT = 110
 local glass = make("Frame", {
 	Name = "GlassSquare",
