@@ -1648,11 +1648,12 @@ local function addPanelChoice(panel: Frame, name: string, options: { string }, d
 end
 
 -- orbit (Rivals): stick to the nearest enemy and sway around them
--- circle: 5 studs behind their back, follow speed 100000000000
--- round:  5 studs above them,      follow speed 10000000
--- both sway in a 2 stud circle at 10 rad/s
-local ORBIT_METHODS = {
-	circle = { offset = CFrame.new(0, 0, 5), followSpeed = 100000000000 },
+-- circle: full circles around the enemy at 5 studs, follow speed 100000000000
+-- round:  5 studs above them swaying in a 2 stud circle, follow speed 10000000
+-- both turn at 10 rad/s
+type OrbitMethod = { offset: CFrame, followSpeed: number, aroundRadius: number? }
+local ORBIT_METHODS: { [string]: OrbitMethod } = {
+	circle = { offset = CFrame.new(), followSpeed = 100000000000, aroundRadius = 5 },
 	round = { offset = CFrame.new(0, 5, 0), followSpeed = 10000000 },
 }
 local ORBIT_SWAY_RADIUS = 2
@@ -1737,7 +1738,8 @@ local function startOrbit()
 		local method = ORBIT_METHODS[orbitMethod]
 		local angle = elapsed * ORBIT_SWAY_SPEED
 		local anchor = targetRoot.CFrame * method.offset
-		local goal = anchor.Position + Vector3.new(math.cos(angle) * ORBIT_SWAY_RADIUS, 0, math.sin(angle) * ORBIT_SWAY_RADIUS)
+		local radius = method.aroundRadius or ORBIT_SWAY_RADIUS
+		local goal = anchor.Position + Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
 
 		local delta = goal - me.Position
 		local distance = delta.Magnitude
