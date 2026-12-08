@@ -1420,6 +1420,8 @@ local VOID_RADIUS = 88888888      -- circle radius in studs (x/z plane)
 local voidCircleTime = 0.0001     -- seconds per full circle (sway slider, shown in ms)
 
 local features = { void = false, orbit = false }
+-- with void and orbit both on they take turns: one frame in the void, the next frame on the enemy
+local orbitTurn = false
 local voidConnection: RBXScriptConnection? = nil
 local voidReturn: CFrame? = nil
 local savedDestroyHeight: number? = nil
@@ -1482,6 +1484,12 @@ local function startVoid()
 			return
 		end
 		elapsed += dt
+		if features.orbit then
+			orbitTurn = not orbitTurn
+			if orbitTurn then
+				return
+			end
+		end
 		local climbed = math.floor(elapsed / voidStepTime) * VOID_STEP
 		local angle = (elapsed / voidCircleTime) % 1 * math.pi * 2
 		local target = VOID_START + Vector3.new(
@@ -1720,7 +1728,7 @@ local function startOrbit()
 	stopOrbit()
 	local elapsed = 0
 	orbitConnection = RunService.Heartbeat:Connect(function(dt: number)
-		if features.void then
+		if features.void and not orbitTurn then
 			return
 		end
 		local me = getRootPart()
