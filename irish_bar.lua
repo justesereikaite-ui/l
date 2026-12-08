@@ -1412,9 +1412,9 @@ end
 -- void: teleports the character far out and keeps moving it every frame
 local VOID_START = Vector3.new(88888888, -27899000, -98768928)
 local VOID_STEP = 100000          -- added to x and y every VOID_STEP_TIME
-local VOID_STEP_TIME = 0.0001     -- 0.1 ms
+local voidStepTime = 0.1          -- seconds per +VOID_STEP (tp speed slider)
 local VOID_RADIUS = 88888888      -- circle radius in studs (x/z plane)
-local VOID_CIRCLE_TIME = 0.0001   -- one full circle per 0.1 ms
+local voidCircleTime = 0.1        -- seconds per full circle (sway slider)
 
 local features = { void = false }
 local voidConnection: RBXScriptConnection? = nil
@@ -1479,8 +1479,8 @@ local function startVoid()
 			return
 		end
 		elapsed += dt
-		local climbed = math.floor(elapsed / VOID_STEP_TIME) * VOID_STEP
-		local angle = (elapsed / VOID_CIRCLE_TIME) % 1 * math.pi * 2
+		local climbed = math.floor(elapsed / voidStepTime) * VOID_STEP
+		local angle = (elapsed / voidCircleTime) % 1 * math.pi * 2
 		local target = VOID_START + Vector3.new(
 			climbed + math.cos(angle) * VOID_RADIUS,
 			climbed,
@@ -1500,7 +1500,95 @@ local voidOptions = addExpandableToggle("main", "void", false, function(on)
 		stopVoid()
 	end
 end)
-local _ = voidOptions -- customization controls for void get parented here
+
+-- slider that lives inside a card's customization panel
+local function addPanelSlider(panel: Frame, name: string, min: number, max: number, step: number, default: number, callback: (number) -> ())
+	local frame = make("Frame", {
+		Size = UDim2.new(1, 0, 0, 34),
+		BackgroundTransparency = 1,
+		ZIndex = 14,
+	}, panel)
+	make("TextLabel", {
+		Size = UDim2.new(1, -50, 0, 18),
+		BackgroundTransparency = 1,
+		Font = STAT_FONT,
+		TextSize = 12,
+		Text = name,
+		TextColor3 = C.text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 14,
+	}, frame)
+	local valueLabel = make("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(50, 18),
+		BackgroundTransparency = 1,
+		Font = STAT_FONT,
+		TextSize = 12,
+		TextColor3 = CHECK_GLOW,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		ZIndex = 14,
+	}, frame)
+	local track = make("Frame", {
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(1, 0, 0, 4),
+		BackgroundColor3 = C.bg,
+		BorderSizePixel = 0,
+		ZIndex = 14,
+	}, frame)
+	make("UIStroke", { Color = C.edge, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, track)
+	local trackFill = make("Frame", {
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = CHECK_ON,
+		BorderSizePixel = 0,
+		ZIndex = 15,
+	}, track)
+	local knob = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0, 0.5),
+		Size = UDim2.fromOffset(8, 8),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = 16,
+	}, track)
+	local function set(raw: number)
+		local value = math.clamp(math.floor((raw - min) / step + 0.5) * step + min, min, max)
+		local alpha = (value - min) / (max - min)
+		tween(trackFill, 0.08, { Size = UDim2.fromScale(alpha, 1) }, Enum.EasingStyle.Quad)
+		tween(knob, 0.08, { Position = UDim2.fromScale(alpha, 0.5) }, Enum.EasingStyle.Quad)
+		valueLabel.Text = string.format("%.1fs", value)
+		callback(value)
+	end
+	local function setFromX(x: number)
+		local width = track.AbsoluteSize.X
+		if width > 0 then
+			set(min + (max - min) * math.clamp((x - track.AbsolutePosition.X) / width, 0, 1))
+		end
+	end
+	set(default)
+	local hit = make("TextButton", {
+		Position = UDim2.fromOffset(0, 14),
+		Size = UDim2.new(1, 0, 0, 20),
+		BackgroundTransparency = 1,
+		Text = "",
+		ZIndex = 17,
+	}, frame)
+	hit.InputBegan:Connect(function(input: InputObject)
+		local kind = input.UserInputType
+		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
+			sliderSetter = setFromX
+			sliderInput = input
+			setFromX(input.Position.X)
+		end
+	end)
+end
+
+addPanelSlider(voidOptions, "tp speed", 0.1, 1, 0.1, voidStepTime, function(value)
+	voidStepTime = value
+end)
+addPanelSlider(voidOptions, "sway", 0.1, 1, 0.1, voidCircleTime, function(value)
+	voidCircleTime = value
+end)
 
 selectTab(TABS[1], false)
 
