@@ -1,5 +1,5 @@
--- irish.lol bar v5 — executor script (made for Delta).
--- Drag it anywhere (drop it near the top center and it snaps home), tap the clover for a spin burst,
+-- irish.lol bar v6 — executor script (made for Delta).
+-- Fixed at the top center. Tap the clover for a spin burst,
 -- tap the bar to open/close the menu, RightShift hides it on PC. Running the script again plays the old bar out.
 
 local Players = game:GetService("Players")
@@ -27,7 +27,6 @@ local TILE_WIDTH = 30
 local STRIP_HEIGHT = 18
 local STRIP_GAP = 3
 local TOP_OFFSET = 8
-local SNAP_DISTANCE = 24
 local DRAG_THRESHOLD = 6
 
 local TITLE_FONT = Enum.Font.GothamBold
@@ -124,7 +123,7 @@ end
 -- ── build ──────────────────────────────────────────────────────────────
 
 local homePos = UDim2.new(0.5, 0, 0, TOP_OFFSET)
-local restPos = if typeof(env.__irishLolPos) == "UDim2" then env.__irishLolPos else homePos
+local restPos = homePos
 
 local gui = make("ScreenGui", {
 	Name = GUI_NAME,
@@ -598,39 +597,17 @@ local function close()
 end
 env.__irishLol = { close = close }
 
--- ── input: drag, tap, hide key ─────────────────────────────────────────
+-- ── input: tap, hide key ─────────────────────────────────────────
 
 local dragInput: InputObject? = nil
 local dragStart = Vector3.zero
-local dragFrom = homePos
-local dragMoved = false
 
 table.insert(connections, bar.InputBegan:Connect(function(input: InputObject)
 	local kind = input.UserInputType
 	if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
 		dragInput = input
 		dragStart = input.Position
-		dragFrom = root.Position
-		dragMoved = false
 	end
-end))
-
-table.insert(connections, UserInputService.InputChanged:Connect(function(input: InputObject)
-	local active = dragInput
-	if not active then
-		return
-	end
-	local isMouseDrag = active.UserInputType == Enum.UserInputType.MouseButton1
-		and input.UserInputType == Enum.UserInputType.MouseMovement
-	if input ~= active and not isMouseDrag then
-		return
-	end
-	local delta = input.Position - dragStart
-	if not dragMoved and math.abs(delta.X) < DRAG_THRESHOLD and math.abs(delta.Y) < DRAG_THRESHOLD then
-		return
-	end
-	dragMoved = true
-	root.Position = dragFrom + UDim2.fromOffset(delta.X, delta.Y)
 end))
 
 table.insert(connections, UserInputService.InputEnded:Connect(function(input: InputObject)
@@ -644,19 +621,7 @@ table.insert(connections, UserInputService.InputEnded:Connect(function(input: In
 		return
 	end
 	dragInput = nil
-	if not dragMoved then
-		onTap(dragStart)
-		return
-	end
-	local pos = root.Position
-	local dx = pos.X.Offset - homePos.X.Offset
-	local dy = pos.Y.Offset - homePos.Y.Offset
-	if math.abs(dx) < SNAP_DISTANCE and math.abs(dy) < SNAP_DISTANCE then
-		tween(root, 0.3, { Position = homePos }, Enum.EasingStyle.Back)
-		env.__irishLolPos = nil
-	else
-		env.__irishLolPos = pos
-	end
+	onTap(dragStart)
 end))
 
 table.insert(connections, UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
@@ -888,7 +853,7 @@ end))
 
 -- ── menu ───────────────────────────────────────────────────────────────
 
-local MENU_WIDTH, MENU_HEIGHT = 440, 290
+local MENU_WIDTH, MENU_HEIGHT = 560, 360
 local MENU_FONT_SIZE = 13
 local TABS = { "main", "visuals", "player", "settings" }
 local menuOpen = false
@@ -1028,7 +993,7 @@ end
 
 local tabX = 0
 for i, name in ipairs(TABS) do
-	local width = TextService:GetTextSize(name, MENU_FONT_SIZE, STAT_FONT, Vector2.new(400, 100)).X + 20
+	local width = 48
 	local button = make("TextButton", {
 		Size = UDim2.new(0, width, 1, 0),
 		BackgroundColor3 = C.bg,
@@ -1036,7 +1001,7 @@ for i, name in ipairs(TABS) do
 		AutoButtonColor = false,
 		Font = STAT_FONT,
 		TextSize = MENU_FONT_SIZE,
-		Text = name,
+		Text = "",
 		TextColor3 = C.dim,
 		LayoutOrder = i,
 		ZIndex = 12,
@@ -1213,28 +1178,6 @@ local function addButton(tab: string, name: string, callback: () -> ())
 		callback()
 	end)
 end
-
--- contents
-addNote("main", "empty - features go here")
-addNote("visuals", "empty - features go here")
-addNote("player", "empty - features go here")
-
-addToggle("settings", "sparkles", true, function(on) fx.sparkles = on end)
-addToggle("settings", "glitch effect", true, function(on) fx.glitch = on end)
-addToggle("settings", "light streaks", true, function(on) fx.streaks = on end)
-addToggle("settings", "fps / ping strip", true, function(on)
-	if introDone then
-		showStrip(on)
-	end
-end)
-addSlider("settings", "clover spin speed", 0, 600, 10, SPIN_IDLE, function(value) fx.spinIdle = value end)
-addButton("settings", "reset bar position", function()
-	tween(root, 0.35, { Position = homePos }, Enum.EasingStyle.Back)
-	env.__irishLolPos = nil
-end)
-addButton("settings", "unload", function()
-	close()
-end)
 
 selectTab(TABS[1], false)
 
