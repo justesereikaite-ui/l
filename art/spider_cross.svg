@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000">
+<defs>
+ <filter id="pencil" x="-10%" y="-10%" width="120%" height="120%">
+  <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="3" seed="4" result="n"/>
+  <feDisplacementMap in="SourceGraphic" in2="n" scale="5" result="d"/>
+  <feTurbulence type="fractalNoise" baseFrequency="0.02 1.4" numOctaves="2" seed="9" result="g"/>
+  <feColorMatrix in="g" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -2.2 1.6" result="ga"/>
+  <feComposite in="d" in2="ga" operator="in"/>
+ </filter>
+ <filter id="paper"><feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="4" seed="2"/>
+  <feColorMatrix values="0 0 0 0 0.96  0 0 0 0 0.93  0 0 0 0 0.86  0 0 0 -0.25 1"/></filter>
+ <pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+  <line x1="0" y1="0" x2="0" y2="9" stroke="#2b1d3a" stroke-width="3"/></pattern>
+ <pattern id="hatch2" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-50)">
+  <line x1="0" y1="0" x2="0" y2="7" stroke="#7a1420" stroke-width="2.4"/></pattern>
+</defs>
+<rect width="1000" height="1000" fill="#f3ead8"/>
+<rect width="1000" height="1000" filter="url(#paper)"/>
+<g filter="url(#pencil)">
+ <!-- frame -->
+ <rect x="40" y="40" width="920" height="920" fill="none" stroke="#3a2a1a" stroke-width="6"/>
+ <rect x="62" y="62" width="876" height="876" fill="none" stroke="#8a6a3a" stroke-width="3"/>
+ <!-- crucifix -->
+ <path d="M440 90 H560 V330 H820 V450 H560 V910 H440 V450 H180 V330 H440 Z" fill="url(#hatch2)" stroke="#5a0f18" stroke-width="7" opacity="0.85"/>
+ <path d="M458 108 H542 V348 H802 V432 H542 V892 H458 V432 H198 V348 H458 Z" fill="none" stroke="#c9a24a" stroke-width="4"/>
+ <!-- web lines radiating from cross center -->
+ <g stroke="#6b6b7a" stroke-width="2" fill="none" opacity="0.7">
+  <line x1="500" y1="390" x2="80" y2="80"/><line x1="500" y1="390" x2="920" y2="80"/>
+  <line x1="500" y1="390" x2="80" y2="920"/><line x1="500" y1="390" x2="920" y2="920"/>
+  <path d="M300 240 Q500 300 700 240 Q620 390 700 540 Q500 480 300 540 Q380 390 300 240Z"/>
+  <path d="M200 165 Q500 250 800 165 Q690 390 800 615 Q500 530 200 615 Q310 390 200 165Z"/>
+ </g>
+ <!-- legs -->
+ <g stroke="#1e1428" stroke-width="11" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M470 470 L360 380 L250 300"/><path d="M530 470 L640 380 L750 300"/>
+  <path d="M462 500 L330 460 L200 470"/><path d="M538 500 L670 460 L800 470"/>
+  <path d="M462 535 L330 580 L230 680"/><path d="M538 535 L670 580 L770 680"/>
+  <path d="M475 565 L390 680 L350 820"/><path d="M525 565 L610 680 L650 820"/>
+ </g>
+ <!-- body -->
+ <ellipse cx="500" cy="640" rx="95" ry="120" fill="url(#hatch)" stroke="#120a18" stroke-width="7"/>
+ <ellipse cx="500" cy="500" rx="58" ry="62" fill="url(#hatch)" stroke="#120a18" stroke-width="7"/>
+ <circle cx="500" cy="440" r="34" fill="#2b1d3a" stroke="#120a18" stroke-width="6"/>
+ <!-- red hourglass / cross marking on abdomen -->
+ <path d="M492 575 H508 V615 H540 V631 H508 V700 H492 V631 H460 V615 H492Z" fill="#c21d2c" stroke="#7a1420" stroke-width="3"/>
+ <!-- eyes -->
+ <g fill="#e2333f"><circle cx="486" cy="432" r="6"/><circle cx="514" cy="432" r="6"/><circle cx="474" cy="444" r="4"/><circle cx="526" cy="444" r="4"/></g>
+ <!-- fangs -->
+ <path d="M490 470 q-6 14 4 20 M510 470 q6 14 -4 20" stroke="#120a18" stroke-width="5" fill="none"/>
+</g>
+</svg>
