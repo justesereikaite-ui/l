@@ -26,19 +26,33 @@ local ARM_WORDS = { "arm", "hand", "glove", "sleeve", "finger", "wrist" }
 local enabled, image, alive = false, nil, true
 local hidden, conns = {}, {}
 
+local function download(url)
+	local ok, data = pcall(game.HttpGet, game, url)
+	if ok and type(data) == "string" and #data > 1000 then return data end
+	local req = request or http_request or (syn and syn.request)
+	if req then
+		local ok2, res = pcall(req, { Url = url, Method = "GET" })
+		if ok2 and res and type(res.Body) == "string" and #res.Body > 1000 then return res.Body end
+	end
+	return nil
+end
+
 local function getImage()
 	if CUSTOM_ASSET_ID then
 		return ("rbxthumb://type=Asset&id=%d&w=420&h=420"):format(CUSTOM_ASSET_ID)
 	end
-	if not (getcustomasset and writefile) then return nil, "no getcustomasset" end
-	if not (isfile and isfile(IMAGE_FILE)) then
-		local ok, data = pcall(game.HttpGet, game, IMAGE_URL)
-		if not ok or type(data) ~= "string" or data:sub(2, 4) ~= "PNG" then return nil, "download failed" end
+	if not getcustomasset then return nil, "no getcustomasset" end
+	if not writefile then return nil, "no writefile" end
+	local cached = isfile and isfile(IMAGE_FILE) and readfile and readfile(IMAGE_FILE)
+	if not cached or #cached < 1000 or cached:sub(2, 4) ~= "PNG" then
+		local data = download(IMAGE_URL)
+		if not data then return nil, "download failed" end
+		if data:sub(2, 4) ~= "PNG" then return nil, "not a png" end
 		writefile(IMAGE_FILE, data)
 	end
 	local ok, asset = pcall(getcustomasset, IMAGE_FILE)
-	if ok and asset then return asset end
-	return nil, "getcustomasset failed"
+	if ok and type(asset) == "string" and asset ~= "" then return asset end
+	return nil, "getcustomasset: " .. tostring(asset)
 end
 
 local function localAsset(file)
@@ -52,7 +66,7 @@ local Lighting = game:GetService("Lighting")
 local savedSkies, mySky = {}, nil
 local function applySky()
 	local tex = localAsset(SKY_FILE)
-	if not tex then warn("[ah] sky: put " .. SKY_FILE .. " in Delta workspace"); return end
+	if not tex then return "FAIL no " .. SKY_FILE .. " in workspace" end
 	for _, c in ipairs(Lighting:GetChildren()) do
 		if c:IsA("Sky") and c ~= mySky then savedSkies[c] = true; c.Parent = nil end
 	end
@@ -63,6 +77,7 @@ local function applySky()
 		mySky.CelestialBodiesShown = false
 	end
 	mySky.Parent = Lighting
+	return "ok"
 end
 local function restoreSky()
 	if mySky then mySky.Parent = nil end
@@ -77,13 +92,14 @@ local killSound
 local function playKill()
 	if not killSound then
 		local id = localAsset(KILL_FILE)
-		if not id then warn("[ah] kill sound: put " .. KILL_FILE .. " in Delta workspace"); return end
+		if not id then return "FAIL no " .. KILL_FILE .. " in workspace" end
 		killSound = Instance.new("Sound")
 		killSound.SoundId, killSound.Volume = id, KILL_VOLUME
 		killSound.Parent = game:GetService("SoundService")
 	end
 	killSound.TimePosition = 0
 	killSound:Play()
+	return "ok (kill detection: counter guess)"
 end
 
 local KILL_NAMES = { kills = true, kos = true, ko = true, eliminations = true, elims = true, kill = true }
@@ -190,20 +206,36 @@ local function hide(part)
 	part.LocalTransparencyModifier = 1
 end
 
-local function hideArms()
-	if not enabled then return end
+-- Viewmodel arms: arm-named parts under the camera, or anywhere within 8 studs of it
+-- (some games keep the viewmodel in workspace). Rescanned twice a second, hidden every frame.
+local armParts, lastArmScan = {}, 0
+local function rescanArms()
+	table.clear(armParts)
 	local cam = workspace.CurrentCamera
-	for _, d in ipairs(cam:GetDescendants()) do
-		if d:IsA("BasePart") then
-			local m = d:FindFirstAncestorOfClass("Model")
-			if isArmName(d.Name) or (m and isArmName(m.Name)) then hide(d) end
-		end
-	end
+	local camPos = cam.CFrame.Position
 	local char = LocalPlayer.Character
+	local function consider(d)
+		if not d:IsA("BasePart") then return end
+		local m = d:FindFirstAncestorOfClass("Model")
+		if isArmName(d.Name) or (m and isArmName(m.Name)) then armParts[#armParts + 1] = d end
+	end
+	for _, d in ipairs(cam:GetDescendants()) do consider(d) end
+	for _, d in ipairs(workspace:GetPartBoundsInRadius(camPos, 8)) do
+		if not d:IsDescendantOf(cam) and not (char and d:IsDescendantOf(char)) then consider(d) end
+	end
 	if char then
 		for _, d in ipairs(char:GetDescendants()) do
-			if d:IsA("BasePart") and isArmName(d.Name) then hide(d) end
+			if d:IsA("BasePart") and isArmName(d.Name) then armParts[#armParts + 1] = d end
 		end
+	end
+end
+
+local function hideArms()
+	if not enabled then return end
+	local now = os.clock()
+	if now - lastArmScan > 0.5 then lastArmScan = now; rescanArms() end
+	for _, d in ipairs(armParts) do
+		if d.Parent then hide(d) end
 	end
 end
 
@@ -237,25 +269,39 @@ btn.Parent = gui
 Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
 local stroke = Instance.new("UIStroke", btn)
 stroke.Thickness, stroke.Color = 2, Color3.new(1, 1, 1)
+local info = Instance.new("TextLabel")
+info.Size, info.Position = UDim2.fromOffset(220, 60), UDim2.new(0, 0, 1, 4)
+info.BackgroundTransparency, info.TextColor3 = 0.4, Color3.new(1, 1, 1)
+info.BackgroundColor3, info.Font, info.TextSize = Color3.new(0, 0, 0), Enum.Font.Code, 12
+info.TextXAlignment, info.TextYAlignment, info.TextWrapped = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true
+info.Text = "tap ah"
+info.Parent = btn
+local status = { img = "-", sky = "-", snd = "-" }
+local function showStatus()
+	info.Text = ("img: %s\nsky: %s\nsnd: %s\narms hidden: %d"):format(status.img, status.sky, status.snd, #armParts)
+end
+task.spawn(function()
+	while alive do task.wait(1); if enabled then showStatus() end end
+end)
 
 local function setEnabled(on)
 	if on then
+		enabled = true
 		if not image then
 			local img, err = getImage()
-			if not img then
-				btn.Text = "ERR"; warn("[ah] " .. err)
-				task.delay(1.5, function() if btn.Parent then btn.Text = "ah" end end)
-				return
-			end
 			image = img
+			status.img = img and "ok" or ("FAIL " .. tostring(err))
 		end
-		enabled = true
-		applySky()
-		print(("[ah] textured %d wall faces"):format(scanWalls()))
+		local faces = image and scanWalls() or 0
+		if image then status.img = "ok, " .. faces .. " faces" end
+		status.sky = applySky()
+		status.snd = playKill() -- test play so you hear it works
+		showStatus()
 		btn.BackgroundColor3 = Color3.fromRGB(40, 160, 70)
 	else
 		enabled = false
 		restoreArms(); clearWalls(); restoreSky()
+		info.Text = "off"
 		btn.BackgroundColor3 = Color3.fromRGB(170, 40, 40)
 	end
 end
