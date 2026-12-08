@@ -1857,6 +1857,59 @@ local function kickStep()
 	end)
 end
 
+-- riot (main): goes 1000 studs up from where you were, then jumps to a random spot up to
+-- 1000 studs away in every direction each frame; turning it off puts you back
+local RIOT_HEIGHT = 1000
+local RIOT_RANGE = 1000
+local riotConnection: RBXScriptConnection? = nil
+local riotReturn: CFrame? = nil
+local riotRandom = Random.new()
+
+local function stopRiot()
+	if riotConnection then
+		riotConnection:Disconnect()
+		riotConnection = nil
+	end
+	local rootPart = getRootPart()
+	if rootPart and riotReturn then
+		rootPart.AssemblyLinearVelocity = Vector3.zero
+		rootPart.CFrame = riotReturn
+	end
+	riotReturn = nil
+end
+
+local function startRiot()
+	stopRiot()
+	local rootPart = getRootPart()
+	if not rootPart then
+		return
+	end
+	riotReturn = rootPart.CFrame
+	local center = rootPart.Position + Vector3.new(0, RIOT_HEIGHT, 0)
+	riotConnection = RunService.Heartbeat:Connect(function()
+		local part = getRootPart()
+		if not part then
+			return
+		end
+		local offset = Vector3.new(
+			riotRandom:NextNumber(-RIOT_RANGE, RIOT_RANGE),
+			riotRandom:NextNumber(-RIOT_RANGE, RIOT_RANGE),
+			riotRandom:NextNumber(-RIOT_RANGE, RIOT_RANGE)
+		)
+		part.AssemblyLinearVelocity = Vector3.zero
+		part.CFrame = CFrame.new(center + offset) * part.CFrame.Rotation
+	end)
+	table.insert(connections, riotConnection :: RBXScriptConnection)
+end
+
+addExpandableToggle("main", "riot", false, function(on)
+	if on then
+		startRiot()
+	else
+		stopRiot()
+	end
+end, true)
+
 addExpandableToggle("main", "kick", false, function(on)
 	if kickConnection then
 		kickConnection:Disconnect()
