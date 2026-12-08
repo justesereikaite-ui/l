@@ -1668,6 +1668,7 @@ local ORBIT_SWAY_SPEED = 10
 
 local orbitMethod = "circle"
 local orbitConnection: RBXScriptConnection? = nil
+local orbitRenderConnection: RBXScriptConnection? = nil
 local orbitTarget: Player? = nil
 
 -- teammates are skipped by Player.Team; how Rivals assigns teams is not verified
@@ -1717,6 +1718,10 @@ local function stopOrbit()
 		orbitConnection:Disconnect()
 		orbitConnection = nil
 	end
+	if orbitRenderConnection then
+		orbitRenderConnection:Disconnect()
+		orbitRenderConnection = nil
+	end
 	orbitTarget = nil
 	orbitGoal = nil
 end
@@ -1724,14 +1729,15 @@ end
 local function startOrbit()
 	stopOrbit()
 	local elapsed = 0
-	table.insert(connections, RunService.RenderStepped:Connect(function()
+	orbitRenderConnection = RunService.RenderStepped:Connect(function()
 		local goal = orbitGoal
 		local me = getRootPart()
 		if features.orbit and features.void and goal and me then
 			me.AssemblyLinearVelocity = Vector3.zero
 			me.CFrame = goal
 		end
-	end))
+	end)
+	table.insert(connections, orbitRenderConnection :: RBXScriptConnection)
 	orbitConnection = RunService.Heartbeat:Connect(function(dt: number)
 		local me = getRootPart()
 		if not me then
