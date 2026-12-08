@@ -1770,6 +1770,53 @@ addPanelChoice(orbitOptions, "method", { "circle", "round" }, "circle", function
 	orbitMethod = method
 end)
 
+-- kick (main): pulls every other player's root part (and tracked projectiles) to TargetPos,
+-- 10 passes per frame
+local KICK_PASSES = 10
+local KICK_OFFSET = CFrame.new(0, 0, -5) -- TargetPos = 5 studs in front of you
+local Projectiles: { [BasePart]: boolean } = {} -- fill with parts to also pull; nothing adds to it yet
+local kickConnection: RBXScriptConnection? = nil
+
+local function kickStep()
+	local me = getRootPart()
+	if not me then
+		return
+	end
+	local TargetPos = me.CFrame * KICK_OFFSET
+	pcall(function()
+		for _ = 1, KICK_PASSES do
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= Players.LocalPlayer and p.Character then
+					local hrp = p.Character:FindFirstChild("HumanoidRootPart")
+					if hrp and hrp:IsA("BasePart") then
+						hrp.CFrame = TargetPos
+						hrp.AssemblyLinearVelocity = Vector3.zero
+					end
+				end
+			end
+			for p in pairs(Projectiles) do
+				if p and p.Parent then
+					p.CFrame = TargetPos
+					p.AssemblyLinearVelocity = Vector3.zero
+				else
+					Projectiles[p] = nil
+				end
+			end
+		end
+	end)
+end
+
+addExpandableToggle("main", "kick", false, function(on)
+	if kickConnection then
+		kickConnection:Disconnect()
+		kickConnection = nil
+	end
+	if on then
+		kickConnection = RunService.Heartbeat:Connect(kickStep)
+		table.insert(connections, kickConnection :: RBXScriptConnection)
+	end
+end, true)
+
 -- hat (visuals): neon cone hat welded on your head, re-added on respawn
 env.ChinaHatSettings = {
 	enabled = false,
