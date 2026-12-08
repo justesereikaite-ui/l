@@ -1,5 +1,5 @@
 -- RIVALS (Roblox) visual-only: custom wall texture + hide your arms. Delta executor.
--- Menu: paste an image/decal asset id, press APPLY WALLS. Toggle arms with HIDE ARMS.
+-- Menu: press APPLY WALLS (built-in spider image), or paste an asset id first. Toggle arms with HIDE ARMS.
 
 local Players    = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -18,6 +18,23 @@ local state = {
 -- Decal ids and image ids both work through the thumbnail URL.
 local function imageFromId(id)
 	return ("rbxthumb://type=Asset&id=%d&w=420&h=420"):format(id)
+end
+
+-- No asset id needed: download the picture, save it, load it as a local asset.
+local IMAGE_URL  = "https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e835f8c1-4lc2b8/spider_512.png"
+local IMAGE_FILE = "spider_walls.png"
+local function builtInImage()
+	if not (getcustomasset and writefile) then return nil, "executor has no getcustomasset" end
+	if not (isfile and isfile(IMAGE_FILE)) then
+		local ok, data = pcall(game.HttpGet, game, IMAGE_URL)
+		if not ok or type(data) ~= "string" or data:sub(2, 4) ~= "PNG" then
+			return nil, "download failed"
+		end
+		writefile(IMAGE_FILE, data)
+	end
+	local ok, asset = pcall(getcustomasset, IMAGE_FILE)
+	if ok and asset then return asset end
+	return nil, "getcustomasset failed"
 end
 
 local function isCharacterPart(part)
@@ -170,7 +187,7 @@ label("Spider Walls", 6)
 local box = Instance.new("TextBox")
 box.Size, box.Position = UDim2.new(1, -20, 0, 30), UDim2.fromOffset(10, 30)
 box.BackgroundColor3, box.TextColor3 = Color3.fromRGB(35, 35, 42), Color3.new(1, 1, 1)
-box.PlaceholderText, box.Text, box.ClearTextOnFocus = "Asset ID (decal or image)", "", false
+box.PlaceholderText, box.Text, box.ClearTextOnFocus = "Asset ID (empty = spider)", "", false
 box.Font, box.TextSize = Enum.Font.Gotham, 14
 box.Parent = frame
 Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
@@ -188,8 +205,14 @@ closeBtn.Parent = frame
 
 applyBtn.MouseButton1Click:Connect(function()
 	local id = tonumber((box.Text:gsub("%D", "")))
-	if not id or id <= 0 then status.Text = "Enter a number asset id"; return end
-	state.image, state.wallsOn = imageFromId(id), true
+	if id and id > 0 then
+		state.image = imageFromId(id)
+	else
+		local img, err = builtInImage()
+		if not img then status.Text = "Built-in image: " .. err; return end
+		state.image = img
+	end
+	state.wallsOn = true
 	wallsBtn.Text = "WALLS: ON"
 	status.Text = ("Textured %d walls"):format(scanWalls())
 end)
