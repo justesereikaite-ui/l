@@ -3,8 +3,8 @@
 -- Picture: CUSTOM_ASSET_ID if set, otherwise the spider image downloaded from GitHub.
 
 local CUSTOM_ASSET_ID = nil -- e.g. 1234567890 (decal or image id); nil = GitHub spider
-local IMAGE_URL  = "https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e835f8c1-4lc2b8/sukuna_black.png"
-local IMAGE_FILE = "sukuna_walls.png"
+local IMAGE_URL  = "https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e835f8c1-4lc2b8/spider_black.png"
+local IMAGE_FILE = "spider_walls_black.png"
 local WALL_COLOR = Color3.new(0, 0, 0)
 local MIN_FACE   = 3 -- skip faces smaller than this many studs on either side
 
