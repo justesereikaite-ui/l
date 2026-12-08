@@ -1674,13 +1674,36 @@ local orbitConnection: RBXScriptConnection? = nil
 local orbitRenderConnection: RBXScriptConnection? = nil
 local orbitTarget: Player? = nil
 
--- teammates are skipped by Player.Team; how Rivals assigns teams is not verified
+-- only players near your real spot count (skips people in the lobby / other matches)
+local ORBIT_MAX_DISTANCE = 300
+
+-- teammate check: Roblox teams first, then common team attributes on the player or character.
+-- Which of these Rivals actually uses is not verified.
+local TEAM_ATTRIBUTES = { "Team", "TeamName", "TeamId", "Side" }
+
+local function teamKey(player: Player): any
+	if player.Team ~= nil and not player.Neutral then
+		return player.Team
+	end
+	for _, attribute in ipairs(TEAM_ATTRIBUTES) do
+		local value = player:GetAttribute(attribute)
+		if value == nil and player.Character then
+			value = player.Character:GetAttribute(attribute)
+		end
+		if value ~= nil then
+			return value
+		end
+	end
+	return nil
+end
+
 local function isEnemy(player: Player): boolean
 	local me = Players.LocalPlayer
 	if player == me then
 		return false
 	end
-	if me.Team ~= nil and player.Team ~= nil and me.Team == player.Team then
+	local mine, theirs = teamKey(me), teamKey(player)
+	if mine ~= nil and theirs ~= nil and mine == theirs then
 		return false
 	end
 	return true
@@ -1707,7 +1730,7 @@ local function pickTarget(from: Vector3): Player?
 			local rootPart = aliveRoot(player)
 			if rootPart then
 				local distance = (rootPart.Position - from).Magnitude
-				if distance < bestDistance then
+				if distance <= ORBIT_MAX_DISTANCE and distance < bestDistance then
 					best, bestDistance = player, distance
 				end
 			end
@@ -1749,7 +1772,11 @@ local function startOrbit()
 		local target = orbitTarget
 		local targetRoot = if target and isEnemy(target) then aliveRoot(target) else nil
 		if not targetRoot then
-			orbitTarget = pickTarget(if features.void and voidReturn then voidReturn.Position else me.Position)
+			local from = me.Position
+			if features.void then
+				from = if orbitGoal then orbitGoal.Position elseif voidReturn then voidReturn.Position else from
+			end
+			orbitTarget = pickTarget(from)
 			targetRoot = if orbitTarget then aliveRoot(orbitTarget) else nil
 		end
 		if not targetRoot then
