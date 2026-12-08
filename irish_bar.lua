@@ -1,4 +1,4 @@
--- irish.lol bar v10 — executor script (made for Delta).
+-- irish.lol bar v11 — executor script (made for Delta).
 -- Fixed at the top center. Tap the clover for a spin burst,
 -- tap the bar to open/close the menu, RightShift hides it on PC. Running the script again plays the old bar out.
 
@@ -1463,6 +1463,81 @@ local function shedLeaves()
 		end)
 	end
 end
+
+-- ── glass square, bottom left of the screen ───────────────────────────
+
+local GLASS_SIZE = 72
+local glass = make("Frame", {
+	Name = "GlassSquare",
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.new(0, 14, 1, -14),
+	Size = UDim2.fromOffset(GLASS_SIZE, GLASS_SIZE),
+	BackgroundColor3 = Color3.fromRGB(8, 34, 18),
+	BackgroundTransparency = 0.45,
+	BorderSizePixel = 0,
+	ClipsDescendants = true,
+	ZIndex = 5,
+}, gui)
+local glassScale = make("UIScale", { Scale = 0 }, glass)
+local glassStroke = make("UIStroke", {
+	Color = Color3.fromRGB(120, 230, 160),
+	Thickness = 1,
+	Transparency = 0.6,
+	ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+}, glass)
+make("UIGradient", {
+	Rotation = 135,
+	Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(120, 120, 120)),
+	Transparency = NumberSequence.new(0, 0.25),
+}, glass)
+-- top-edge reflection
+local glassTop = make("Frame", {
+	Size = UDim2.new(1, 0, 0.45, 0),
+	BackgroundColor3 = Color3.fromRGB(180, 255, 210),
+	BorderSizePixel = 0,
+	ZIndex = 6,
+}, glass)
+make("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.86, 1) }, glassTop)
+-- inner rim highlight
+local glassRim = make("Frame", {
+	Position = UDim2.fromOffset(1, 1),
+	Size = UDim2.new(1, -2, 0, 1),
+	BackgroundColor3 = Color3.fromRGB(200, 255, 220),
+	BackgroundTransparency = 0.55,
+	BorderSizePixel = 0,
+	ZIndex = 7,
+}, glass)
+-- diagonal glare that sweeps across
+local glare = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0, -GLASS_SIZE, 0.5, 0),
+	Size = UDim2.new(0, 18, 2, 0),
+	Rotation = 30,
+	BackgroundColor3 = Color3.fromRGB(220, 255, 235),
+	BorderSizePixel = 0,
+	ZIndex = 7,
+}, glass)
+make("UIGradient", {
+	Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.5, 0.7),
+		NumberSequenceKeypoint.new(1, 1),
+	}),
+}, glare)
+
+task.delay(1.3, function()
+	tween(glassScale, 0.5, { Scale = 1 }, Enum.EasingStyle.Back)
+	tween(glassStroke, 2, { Transparency = 0.25 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+end)
+task.spawn(function()
+	task.wait(2)
+	while gui.Parent and not closing do
+		glare.Position = UDim2.new(0, -GLASS_SIZE / 2, 0.5, 0)
+		tween(glare, 1.2, { Position = UDim2.new(1, GLASS_SIZE / 2, 0.5, 0) }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+		task.wait(5)
+	end
+end)
+local _ = glassRim
 
 -- ── per frame ──────────────────────────────────────────────────────────
 
