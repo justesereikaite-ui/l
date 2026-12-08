@@ -1412,13 +1412,37 @@ end
 -- void: teleports the character far out and keeps moving it every frame
 local VOID_START = Vector3.new(88888888, -27899000, -98768928)
 local VOID_STEP = 100000          -- added to x and y every VOID_STEP_TIME
-local VOID_STEP_TIME = 0.0005     -- 0.5 ms
+local VOID_STEP_TIME = 0.0001     -- 0.1 ms
 local VOID_RADIUS = 88888888      -- circle radius in studs (x/z plane)
 local VOID_CIRCLE_TIME = 0.0001   -- one full circle per 0.1 ms
 
 local features = { void = false }
 local voidConnection: RBXScriptConnection? = nil
 local voidReturn: CFrame? = nil
+local savedDestroyHeight: number? = nil
+
+-- stop Roblox from deleting the character below FallenPartsDestroyHeight while void runs
+local function bypassVoidKill()
+	if savedDestroyHeight == nil then
+		local ok, current = pcall(function() return workspace.FallenPartsDestroyHeight end)
+		if ok then
+			savedDestroyHeight = current
+		end
+	end
+	pcall(function()
+		workspace.FallenPartsDestroyHeight = 0 / 0
+	end)
+end
+
+local function restoreVoidKill()
+	local saved = savedDestroyHeight
+	if saved ~= nil then
+		pcall(function()
+			workspace.FallenPartsDestroyHeight = saved
+		end)
+		savedDestroyHeight = nil
+	end
+end
 
 local function getRootPart(): BasePart?
 	local character = Players.LocalPlayer.Character
@@ -1440,12 +1464,14 @@ local function stopVoid()
 		rootPart.CFrame = voidReturn
 	end
 	voidReturn = nil
+	restoreVoidKill()
 end
 
 local function startVoid()
 	stopVoid()
 	local rootPart = getRootPart()
 	voidReturn = if rootPart then rootPart.CFrame else nil
+	bypassVoidKill()
 	local elapsed = 0
 	voidConnection = RunService.Heartbeat:Connect(function(dt: number)
 		local part = getRootPart()
