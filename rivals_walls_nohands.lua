@@ -6,7 +6,7 @@ local CUSTOM_ASSET_ID = nil -- e.g. 1234567890 (decal or image id); nil = GitHub
 local IMAGE_URL  = "https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e835f8c1-4lc2b8/spider_voxel.png"
 local IMAGE_FILE = "spider_walls_voxel.png"
 local WALL_COLOR = Color3.new(0, 0, 0)
--- Your own files, copied into Delta's workspace folder (not downloaded):
+-- Files: taken from Delta's workspace folder if there, otherwise downloaded from GitHub.
 local WALL_FILE  = "walls.png"       -- wall picture (falls back to GitHub spider if missing)
 local SKY_FILE   = "sky.png"         -- used for all 6 sky faces
 local KILL_FILE  = "kill_sound.ogg"  -- played on each kill
@@ -27,13 +27,24 @@ local ARM_WORDS = { "arm", "hand", "glove", "sleeve", "finger", "wrist" }
 local enabled, image, alive = false, nil, true
 local hidden, conns = {}, {}
 
+local RAW = "https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e835f8c1-4lc2b8/"
+local URLS = { ["sky.png"] = RAW .. "assets/sky.png", ["kill_sound.ogg"] = RAW .. "assets/kill_sound.ogg" }
+
+local download -- defined below
+-- File in Delta's workspace if valid, otherwise downloaded from GitHub (same as the spider).
 local function localAsset(file)
-	if not (getcustomasset and isfile and isfile(file)) then return nil end
+	if not getcustomasset then return nil end
+	local data = isfile and isfile(file) and readfile and readfile(file)
+	if (not data or #data < 1000) and URLS[file] and writefile then
+		data = download(URLS[file])
+		if data then writefile(file, data) end
+	end
+	if not data or #data < 1000 then return nil end
 	local ok, asset = pcall(getcustomasset, file)
 	return ok and asset or nil
 end
 
-local function download(url)
+function download(url)
 	local ok, data = pcall(game.HttpGet, game, url)
 	if ok and type(data) == "string" and #data > 1000 then return data end
 	local req = request or http_request or (syn and syn.request)
