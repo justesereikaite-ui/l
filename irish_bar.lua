@@ -1191,7 +1191,7 @@ local CHECK_ON = Color3.fromRGB(40, 120, 255)
 local CARD_WIDTH = 230
 local CHECK_GLOW = Color3.fromRGB(110, 170, 255)
 
-local function addExpandableToggle(tab: string, name: string, default: boolean, callback: (boolean) -> ()): Frame
+local function addExpandableToggle(tab: string, name: string, default: boolean, callback: (boolean) -> (), noPanel: boolean?): Frame
 	layoutCounter += 1
 	local HEADER = 30
 	local outer = make("Frame", {
@@ -1405,6 +1405,9 @@ local function addExpandableToggle(tab: string, name: string, default: boolean, 
 			outer.Size = UDim2.fromOffset(CARD_WIDTH, openHeight())
 		end
 	end)
+	if noPanel then
+		arrow:Destroy()
+	end
 	return panel
 end
 
@@ -1766,6 +1769,95 @@ end)
 addPanelChoice(orbitOptions, "method", { "circle", "round" }, "circle", function(method)
 	orbitMethod = method
 end)
+
+-- hat (visuals): neon cone hat welded on your head, re-added on respawn
+env.ChinaHatSettings = {
+	enabled = false,
+	hatColor = Color3.fromRGB(255, 105, 180),
+	lightColor = Color3.fromRGB(255, 105, 180),
+	lightBrightness = 0,
+	lightRange = 12,
+	scale = Vector3.new(1.7, 1.1, 1.7),
+}
+local HAT_NAME = "IrishChinaHat"
+local hatConnection: RBXScriptConnection? = nil
+
+local function createHat(character: Model)
+	local head = character:FindFirstChild("Head")
+	if not head or not head:IsA("BasePart") or character:FindFirstChild(HAT_NAME) then
+		return
+	end
+	local settings = env.ChinaHatSettings
+
+	local cone = Instance.new("Part")
+	cone.Name = HAT_NAME
+	cone.Size = Vector3.new(1, 1, 1)
+	cone.Material = Enum.Material.Neon
+	cone.Transparency = 0.2
+	cone.Anchored = false
+	cone.CanCollide = false
+	cone.Massless = true
+	cone.Color = settings.hatColor
+
+	local mesh = Instance.new("SpecialMesh")
+	mesh.MeshType = Enum.MeshType.FileMesh
+	mesh.MeshId = "rbxassetid://1033714"
+	mesh.Scale = settings.scale
+	mesh.Parent = cone
+
+	local weld = Instance.new("Weld")
+	weld.Part0 = head
+	weld.Part1 = cone
+	weld.C0 = CFrame.new(0, 0.9, 0)
+	weld.Parent = cone
+
+	local light = Instance.new("PointLight")
+	light.Color = settings.lightColor
+	light.Brightness = settings.lightBrightness
+	light.Range = settings.lightRange
+	light.Shadows = true
+	light.Parent = cone
+
+	cone.Parent = character
+end
+
+local function removeHat()
+	local character = Players.LocalPlayer.Character
+	local hat = character and character:FindFirstChild(HAT_NAME)
+	if hat then
+		hat:Destroy()
+	end
+end
+
+local function setHat(on: boolean)
+	env.ChinaHatSettings.enabled = on
+	if hatConnection then
+		hatConnection:Disconnect()
+		hatConnection = nil
+	end
+	if not on then
+		removeHat()
+		return
+	end
+	hatConnection = Players.LocalPlayer.CharacterAdded:Connect(function(character)
+		if env.ChinaHatSettings.enabled then
+			character:WaitForChild("Head", 10)
+			createHat(character)
+		end
+	end)
+	table.insert(connections, hatConnection :: RBXScriptConnection)
+	local character = Players.LocalPlayer.Character
+	if character then
+		task.spawn(function()
+			character:WaitForChild("Head", 10)
+			if env.ChinaHatSettings.enabled then
+				createHat(character)
+			end
+		end)
+	end
+end
+
+addExpandableToggle("visuals", "hat", false, setHat, true)
 
 selectTab(TABS[1], false)
 
