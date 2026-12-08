@@ -856,7 +856,7 @@ end))
 -- ── menu ───────────────────────────────────────────────────────────────
 
 local viewport = if workspace.CurrentCamera then workspace.CurrentCamera.ViewportSize else Vector2.new(1280, 720)
-local MENU_WIDTH = math.floor(math.min(680, viewport.X * 0.9))
+local MENU_WIDTH = math.floor(math.min(900, viewport.X * 0.96))
 local MENU_HEIGHT = math.floor(math.max(200, math.min(440, viewport.Y - (TOP_OFFSET + BAR_HEIGHT + STRIP_GAP + STRIP_HEIGHT + 24))))
 local MENU_FONT_SIZE = 13
 local TABS = { "main", "visuals", "player", "settings" }
