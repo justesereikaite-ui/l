@@ -63,7 +63,7 @@ local hasFpsCap = type(setfpscap) == "function"
 
 local function applyFps()
 	if not hasFpsCap then return end
-	setfpscap(state.unlocked and state.fpsCap or 60)
+	setfpscap(state.unlocked and (state.fpsCap == math.huge and 0 or state.fpsCap) or 60)  -- 0 = uncapped
 end
 
 local POST_FX = { BloomEffect = true, BlurEffect = true, ColorCorrectionEffect = true,
@@ -297,7 +297,7 @@ toggle("Unlock FPS", false, function(v) state.unlocked = v; applyFps() end,
 	not hasFpsCap and "no setfpscap" or nil)
 if hasFpsCap then
 	stepper("FPS cap", function() return state.fpsCap end, function(v)
-		state.fpsCap = v == math.huge and 0 or v  -- setfpscap(0) = uncapped
+		state.fpsCap = v
 		applyFps()
 	end, 30, 30, 360)
 end
