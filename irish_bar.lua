@@ -1,4 +1,4 @@
--- irish.lol bar v7 — executor script (made for Delta).
+-- irish.lol bar v8 — executor script (made for Delta).
 -- Fixed at the top center. Tap the clover for a spin burst,
 -- tap the bar to open/close the menu, RightShift hides it on PC. Running the script again plays the old bar out.
 
@@ -1182,6 +1182,122 @@ local function addButton(tab: string, name: string, callback: () -> ())
 		callback()
 	end)
 end
+
+local CHECK_OFF = Color3.fromRGB(255, 255, 255)
+local CHECK_ON = Color3.fromRGB(40, 120, 255)
+
+-- row with a name, a square checkbox on the right (white = off, blue = on)
+-- and a down arrow in front of it that opens/closes a panel for the option's customizations
+local function addExpandableToggle(tab: string, name: string, default: boolean, callback: (boolean) -> ()): Frame
+	layoutCounter += 1
+	local HEADER = 30
+	local outer = make("Frame", {
+		Size = UDim2.new(1, 0, 0, HEADER),
+		BackgroundColor3 = C.tile,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		LayoutOrder = layoutCounter,
+		Visible = tab == currentTab,
+		ZIndex = 12,
+	}, list)
+	make("UIStroke", { Color = C.edge, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, outer)
+	make("TextLabel", {
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(1, -90, 0, HEADER),
+		BackgroundTransparency = 1,
+		Font = STAT_FONT,
+		TextSize = MENU_FONT_SIZE,
+		Text = name,
+		TextColor3 = C.text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 13,
+	}, outer)
+	table.insert(elements, { frame = outer, name = name, tab = tab, searchable = true })
+
+	-- checkbox
+	local state = default
+	local box = make("Frame", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0, HEADER / 2),
+		Size = UDim2.fromOffset(16, 16),
+		BackgroundColor3 = if state then CHECK_ON else CHECK_OFF,
+		BorderSizePixel = 0,
+		ZIndex = 13,
+	}, outer)
+	make("UIStroke", { Color = C.edgeHot, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, box)
+	local boxScale = make("UIScale", { Scale = 1 }, box)
+	local boxHit = make("TextButton", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -2, 0, 0),
+		Size = UDim2.fromOffset(32, HEADER),
+		BackgroundTransparency = 1,
+		Text = "",
+		ZIndex = 15,
+	}, outer)
+	boxHit.Activated:Connect(function()
+		state = not state
+		tween(box, 0.18, { BackgroundColor3 = if state then CHECK_ON else CHECK_OFF }, Enum.EasingStyle.Quad)
+		boxScale.Scale = 0.75
+		tween(boxScale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+		callback(state)
+	end)
+
+	-- arrow in front of the box + customization panel
+	local panel = make("Frame", {
+		Position = UDim2.fromOffset(0, HEADER),
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		ZIndex = 13,
+	}, outer)
+	local panelLayout = make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, panel)
+	make("UIPadding", {
+		PaddingLeft = UDim.new(0, 10),
+		PaddingRight = UDim.new(0, 10),
+		PaddingBottom = UDim.new(0, 8),
+	}, panel)
+	make("Frame", {
+		Size = UDim2.new(1, 0, 0, 1),
+		BackgroundColor3 = C.edge,
+		BorderSizePixel = 0,
+		LayoutOrder = -1,
+		ZIndex = 13,
+	}, panel)
+
+	local expanded = false
+	local function openHeight(): number
+		return HEADER + math.max(36, panelLayout.AbsoluteContentSize.Y + 8)
+	end
+	local arrow = make("TextButton", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -34, 0, HEADER / 2),
+		Size = UDim2.fromOffset(24, 24),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.SourceSansBold,
+		TextSize = 14,
+		Text = "▼",
+		TextColor3 = C.textHot,
+		ZIndex = 15,
+	}, outer)
+	arrow.Activated:Connect(function()
+		expanded = not expanded
+		tween(arrow, 0.25, { Rotation = if expanded then 180 else 0 }, Enum.EasingStyle.Quad)
+		tween(outer, 0.3, { Size = UDim2.new(1, 0, 0, if expanded then openHeight() else HEADER) })
+	end)
+	panelLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		if expanded then
+			outer.Size = UDim2.new(1, 0, 0, openHeight())
+		end
+	end)
+	return panel
+end
+
+-- main tab
+local features = { void = false }
+local voidOptions = addExpandableToggle("main", "void", false, function(on)
+	features.void = on -- what "void" does in-game is not built yet
+end)
+local _ = voidOptions -- customization controls for void get parented here
 
 selectTab(TABS[1], false)
 
