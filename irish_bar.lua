@@ -1859,6 +1859,237 @@ end
 
 addExpandableToggle("visuals", "hat", false, setHat, true)
 
+-- angel (visuals): Angel Aura — halo, wings, arm beams and floor rings on your character
+-- (client-side only). Same tree and loader behaviour as the pasted aura_engine + aura_angel,
+-- with the repeated emitter/beam props built by helpers.
+local Angel = (function()
+	local CYAN = ColorSequence.new(Color3.fromRGB(133, 220, 255))
+	local function seq(points: { { number } }): NumberSequence
+		local keys = {}
+		for i, p in ipairs(points) do
+			keys[i] = NumberSequenceKeypoint.new(p[1], p[2], p[3] or 0)
+		end
+		return NumberSequence.new(keys)
+	end
+	local function merge(base: { [string]: any }, extra: { [string]: any }): { [string]: any }
+		local out = table.clone(base)
+		for k, v in pairs(extra) do
+			out[k] = v
+		end
+		return out
+	end
+
+	local EMITTER = {
+		Acceleration = Vector3.zero, Brightness = 2, Color = CYAN, Drag = 0,
+		EmissionDirection = Enum.NormalId.Top, Enabled = true,
+		FlipbookFramerate = NumberRange.new(1, 1), FlipbookLayout = Enum.ParticleFlipbookLayout.None,
+		FlipbookMode = Enum.ParticleFlipbookMode.Loop, FlipbookStartRandom = false,
+		Lifetime = NumberRange.new(1, 1), LightEmission = 1, LightInfluence = 0, LockedToPart = true,
+		Orientation = Enum.ParticleOrientation.VelocityPerpendicular, Rate = 7,
+		RotSpeed = NumberRange.new(0, 0), Rotation = NumberRange.new(0, 360),
+		Shape = Enum.ParticleEmitterShape.Box, ShapeInOut = Enum.ParticleEmitterShapeInOut.Outward,
+		ShapePartial = 1, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+		SpreadAngle = Vector2.zero, Speed = NumberRange.new(0.001, 0.001),
+		Squash = seq({ { 0, 0 }, { 1, 0 } }), TimeScale = 1, VelocityInheritance = 0,
+		VelocitySpread = 0, WindAffectsDrag = false, ZOffset = 0,
+	}
+	local BEAM = {
+		Brightness = 10, Color = CYAN, CurveSize0 = 0, CurveSize1 = 0, Enabled = true,
+		FaceCamera = false, LightEmission = 1, LightInfluence = 0, Segments = 10,
+		Texture = "http://www.roblox.com/asset/?id=5059527230", TextureLength = 0.1,
+		TextureMode = Enum.TextureMode.Stretch, TextureSpeed = 1,
+		Transparency = seq({ { 0, 1 }, { 0.5, 0.9 }, { 1, 1 } }),
+		Width0 = 2, Width1 = 2, ZOffset = 0.1,
+	}
+	local RING = merge(EMITTER, {
+		RotSpeed = NumberRange.new(-400, 400), SpreadAngle = Vector2.new(5, 5),
+		Texture = "rbxassetid://8819682608", VelocitySpread = 5,
+		Transparency = seq({ { 0, 1 }, { 0.2, 0 }, { 0.8, 0 }, { 1, 1 } }),
+	})
+	local WING = merge(EMITTER, {
+		Brightness = 1, Rate = 4, Rotation = NumberRange.new(-15, -15),
+		Size = seq({ { 0, 2.75 }, { 1, 3.5 } }), Speed = NumberRange.new(0.05, 0.05),
+		Texture = "http://www.roblox.com/asset/?id=13267054240",
+		Transparency = seq({ { 0, 0.944444 }, { 0.2, 0 }, { 0.8, 0 }, { 1, 1 } }),
+	})
+	local FLOOR = merge(EMITTER, {
+		Lifetime = NumberRange.new(2, 2), Rate = 20,
+		SpreadAngle = Vector2.new(0.001, 0.001), VelocitySpread = 0.001,
+	})
+	local GROW_SMALL = seq({ { 0, 0 }, { 0.3, 1 }, { 0.6, 2.5 }, { 0.8, 4 }, { 1, 6 } })
+	local SQUASH_ENV = seq({ { 0, 0 }, { 1, 0, 0.2 } })
+
+	-- root parts are proxies welded to these bones (R15 name first, R6 fallback)
+	local BONES = {
+		Head = { "Head" },
+		UpperTorso = { "UpperTorso", "Torso" },
+		RightUpperArm = { "RightUpperArm", "Right Arm" },
+		LeftUpperArm = { "LeftUpperArm", "Left Arm" },
+		RightUpperLeg = { "RightUpperLeg", "Right Leg" },
+		LeftUpperLeg = { "LeftUpperLeg", "Left Leg" },
+		HumanoidRootPart = { "HumanoidRootPart" },
+	}
+	local BEAM_ATTACHMENTS = {
+		CFrame.new(0.5, -1, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0),
+		CFrame.new(0, -1, -0.5, 0, -1, 0, 0, 0, 1, -1, 0, 0),
+		CFrame.new(-0.5, -1, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0),
+		CFrame.new(0, -1, 0.5, 0, 1, 0, 0, 0, 1, 1, 0, 0),
+	}
+
+	local live: { Instance } = {}
+
+	local function new(className: string, props: { [string]: any }, parent: Instance): Instance
+		local inst: any = Instance.new(className)
+		for key, value in pairs(props) do
+			pcall(function()
+				inst[key] = value
+			end)
+		end
+		inst.Parent = parent
+		return inst
+	end
+
+	local function attachment(parent: Instance, name: string, cframe: CFrame): Attachment
+		return new("Attachment", { Name = name, CFrame = cframe, Visible = false }, parent) :: Attachment
+	end
+
+	local function rootFor(character: Model, bone: string, size: Vector3): BasePart?
+		for _, candidate in ipairs(BONES[bone]) do
+			local found = character:FindFirstChild(candidate)
+			if found and found:IsA("BasePart") then
+				local part = Instance.new("Part")
+				part.Name = "AuraRoot_" .. bone
+				part.Size = size
+				part.Transparency = 1
+				part.CanCollide = false
+				part.CanTouch = false
+				part.CanQuery = false
+				part.Massless = true
+				part.CastShadow = false
+				part.Anchored = false
+				part.CFrame = found.CFrame
+				part.Parent = found
+				local weld = Instance.new("WeldConstraint")
+				weld.Part0 = part
+				weld.Part1 = found
+				weld.Parent = part
+				table.insert(live, part)
+				return part
+			end
+		end
+		return nil
+	end
+
+	-- four beams per arm; the far-end attachment sits on the part (as the original loader lifted it)
+	local function armBeams(part: BasePart)
+		for i, cframe in ipairs(BEAM_ATTACHMENTS) do
+			local a0 = attachment(part, "Beam" .. i, cframe)
+			local a1 = attachment(part, "Attachment", CFrame.new(0, 0, 2))
+			new("Beam", merge(BEAM, { Name = "Beam", Attachment0 = a0, Attachment1 = a1 }), a0)
+		end
+	end
+
+	local function unload()
+		for _, inst in ipairs(live) do
+			pcall(function()
+				inst:Destroy()
+			end)
+		end
+		table.clear(live)
+	end
+
+	local function load(character: Model)
+		unload()
+		local head = rootFor(character, "Head", Vector3.new(2, 1, 1))
+		if head then
+			local halo = attachment(head, "Halo", CFrame.new(-0.25, 0.933013, 0.25882,
+				0.965932, -0.249973, 0.0670034, 0.258797, 0.933026, -0.249973, -2.93739e-05, 0.258797, 0.965932))
+			new("ParticleEmitter", merge(RING, { Name = "Ring2", Size = seq({ { 0, 2 }, { 1, 3 } }) }), halo)
+			new("ParticleEmitter", merge(RING, { Name = "Ring1", Size = seq({ { 0, 2.5 }, { 1, 3 } }) }), halo)
+		end
+		local rightArm = rootFor(character, "RightUpperArm", Vector3.new(1, 2, 1))
+		if rightArm then
+			armBeams(rightArm)
+		end
+		local torso = rootFor(character, "UpperTorso", Vector3.new(2, 2, 1))
+		if torso then
+			new("ParticleEmitter", merge(EMITTER, {
+				Name = "Ambient", FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4,
+				FlipbookMode = Enum.ParticleFlipbookMode.OneShot, Lifetime = NumberRange.new(2, 2),
+				Orientation = Enum.ParticleOrientation.FacingCamera, Rate = 5,
+				Size = seq({ { 0, 3 }, { 1, 4 } }), SpreadAngle = Vector2.new(180, 180),
+				Speed = NumberRange.new(0.5, 0.5), Texture = "rbxassetid://11402221943",
+				Transparency = seq({ { 0, 1 }, { 0.5, 0.3 }, { 1, 1 } }), VelocitySpread = 180,
+			}), attachment(torso, "Center", CFrame.new()))
+			new("ParticleEmitter", merge(WING, { Name = "Wing", EmissionDirection = Enum.NormalId.Back }),
+				attachment(torso, "LeftWing", CFrame.new(-2, 0.5, 1, 0.96593, 0, 0.258805, 0, 1, 0, -0.258805, 0, 0.96593)))
+			new("ParticleEmitter", merge(WING, { Name = "Wing", EmissionDirection = Enum.NormalId.Front }),
+				attachment(torso, "RightWing", CFrame.new(2, 0.5, 1, 0.96593, 0, -0.258805, 0, 1, 0, 0.258805, 0, 0.96593)))
+		end
+		local leftArm = rootFor(character, "LeftUpperArm", Vector3.new(1, 2, 1))
+		if leftArm then
+			armBeams(leftArm)
+		end
+		rootFor(character, "RightUpperLeg", Vector3.new(1, 2, 1))
+		local hrp = rootFor(character, "HumanoidRootPart", Vector3.new(2, 2, 1))
+		if hrp then
+			local floor = attachment(hrp, "Floor", CFrame.new(0, -2.75, 0))
+			new("ParticleEmitter", merge(FLOOR, {
+				Name = "Ambient1", RotSpeed = NumberRange.new(-40, 40),
+				Size = seq({ { 0, 0 }, { 0.3, 2 }, { 0.6, 5 }, { 0.8, 8 }, { 1, 12 } }), Squash = SQUASH_ENV,
+				Texture = "rbxassetid://7216855136", Transparency = seq({ { 0, 1 }, { 0.2, 0.3 }, { 1, 1 } }),
+			}), floor)
+			new("ParticleEmitter", merge(FLOOR, {
+				Name = "Ambient2", RotSpeed = NumberRange.new(-600, 600), Size = GROW_SMALL, Squash = SQUASH_ENV,
+				Texture = "https://assetgame.roblox.com/asset/?id=12713358087&assetName=crescent",
+				Transparency = seq({ { 0, 0 }, { 1, 1 } }),
+			}), floor)
+			new("ParticleEmitter", merge(FLOOR, {
+				Name = "Stars", RotSpeed = NumberRange.new(-30, 30), Size = GROW_SMALL,
+				Squash = seq({ { 0, 0 }, { 1, 2 } }), Texture = "rbxassetid://7216849325",
+				Transparency = seq({ { 0, 0 }, { 0.6, 0.2 }, { 1, 1 } }),
+			}), floor)
+		end
+		rootFor(character, "LeftUpperLeg", Vector3.new(1, 2, 1))
+	end
+
+	return { load = load, unload = unload }
+end)()
+
+local angelConnection: RBXScriptConnection? = nil
+local angelOn = false
+
+local function applyAngel(character: Model)
+	character:WaitForChild("HumanoidRootPart", 10)
+	task.wait(0.25)
+	if angelOn and character.Parent then
+		local ok, err = pcall(Angel.load, character)
+		if not ok then
+			warn("[angel] load error: " .. tostring(err))
+		end
+	end
+end
+
+local function setAngel(on: boolean)
+	angelOn = on
+	if angelConnection then
+		angelConnection:Disconnect()
+		angelConnection = nil
+	end
+	if not on then
+		Angel.unload()
+		return
+	end
+	angelConnection = Players.LocalPlayer.CharacterAdded:Connect(applyAngel)
+	table.insert(connections, angelConnection :: RBXScriptConnection)
+	local character = Players.LocalPlayer.Character
+	if character then
+		task.spawn(applyAngel, character)
+	end
+end
+
+addExpandableToggle("visuals", "angel", false, setAngel, true)
+
 selectTab(TABS[1], false)
 
 toggleMenu = function()
