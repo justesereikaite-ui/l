@@ -1,4 +1,4 @@
--- irish.lol bar v6 — executor script (made for Delta).
+-- irish.lol bar v7 — executor script (made for Delta).
 -- Fixed at the top center. Tap the clover for a spin burst,
 -- tap the bar to open/close the menu, RightShift hides it on PC. Running the script again plays the old bar out.
 
@@ -499,6 +499,8 @@ local stripReady = false
 local spinSpeed = SPIN_INTRO
 local glitchUntil, nextGlitch = 0, os.clock() + 4
 local ghostsVisible = false
+local FLIP_TIME = 0.6
+local flipStart, nextFlip = -10, os.clock() + 4
 local fx = { sparkles = true, glitch = true, streaks = true, spinIdle = SPIN_IDLE }
 
 local function showStrip(visible: boolean)
@@ -853,7 +855,9 @@ end))
 
 -- ── menu ───────────────────────────────────────────────────────────────
 
-local MENU_WIDTH, MENU_HEIGHT = 560, 360
+local viewport = if workspace.CurrentCamera then workspace.CurrentCamera.ViewportSize else Vector2.new(1280, 720)
+local MENU_WIDTH = math.floor(math.min(680, viewport.X * 0.9))
+local MENU_HEIGHT = math.floor(math.max(200, math.min(440, viewport.Y - (TOP_OFFSET + BAR_HEIGHT + STRIP_GAP + STRIP_HEIGHT + 24))))
 local MENU_FONT_SIZE = 13
 local TABS = { "main", "visuals", "player", "settings" }
 local menuOpen = false
@@ -993,7 +997,7 @@ end
 
 local tabX = 0
 for i, name in ipairs(TABS) do
-	local width = 48
+	local width = TextService:GetTextSize(name, MENU_FONT_SIZE, STAT_FONT, Vector2.new(400, 100)).X + 28
 	local button = make("TextButton", {
 		Size = UDim2.new(0, width, 1, 0),
 		BackgroundColor3 = C.bg,
@@ -1001,7 +1005,7 @@ for i, name in ipairs(TABS) do
 		AutoButtonColor = false,
 		Font = STAT_FONT,
 		TextSize = MENU_FONT_SIZE,
-		Text = "",
+		Text = name,
 		TextColor3 = C.dim,
 		LayoutOrder = i,
 		ZIndex = 12,
@@ -1182,6 +1186,7 @@ end
 selectTab(TABS[1], false)
 
 toggleMenu = function()
+	flipStart = os.clock()
 	menuOpen = not menuOpen
 	if menuOpen then
 		menu.Visible = true
@@ -1197,6 +1202,32 @@ toggleMenu = function()
 			if state == Enum.PlaybackState.Completed and not menuOpen then
 				menu.Visible = false
 			end
+		end)
+	end
+end
+
+-- clover sheds little leaves when it flips
+local function shedLeaves()
+	local center = pivot.AbsolutePosition + pivot.AbsoluteSize / 2
+	for _ = 1, 4 do
+		local leaf = make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(center.X, center.Y),
+			Size = UDim2.fromOffset(3, 3),
+			Rotation = math.random(0, 90),
+			BackgroundColor3 = if math.random() < 0.5 then C.good else C.textHot,
+			BorderSizePixel = 0,
+			ZIndex = 20,
+		}, gui)
+		local angle = math.random() * math.pi * 2
+		local distance = 14 + math.random() * 14
+		tween(leaf, 0.7, {
+			Position = UDim2.fromOffset(center.X + math.cos(angle) * distance, center.Y + math.sin(angle) * distance + 8),
+			Rotation = leaf.Rotation + math.random(-180, 180),
+			BackgroundTransparency = 1,
+		}, Enum.EasingStyle.Quad)
+		task.delay(0.75, function()
+			leaf:Destroy()
 		end)
 	end
 end
@@ -1220,6 +1251,24 @@ table.insert(connections, RunService.RenderStepped:Connect(function(dt: number)
 	-- clover: bursts decay back to a steady idle spin
 	spinSpeed += (fx.spinIdle - spinSpeed) * (1 - math.exp(-step * 1.6))
 	pivot.Rotation = (pivot.Rotation + spinSpeed * step) % 360
+
+	-- clover flip + hop: squashes edge-on twice like a coin, hops up, sheds leaves at the end
+	if introDone and t >= nextFlip then
+		flipStart = t
+		nextFlip = t + 6 + math.random() * 4
+	end
+	local flip = (t - flipStart) / FLIP_TIME
+	if flip >= 0 and flip <= 1 then
+		local squash = math.max(0.08, math.abs(math.cos(flip * math.pi * 2)))
+		pivot.Size = UDim2.fromOffset(20 * squash, 20)
+		pivot.Position = UDim2.new(0.5, 0, 0.5, -math.sin(flip * math.pi) * 4)
+		clover.ImageColor3 = Color3.new(1, 1, 1):Lerp(GLINT_COLOR, math.sin(flip * math.pi) * 0.6)
+	elseif flip > 1 and pivot.Size.X.Offset ~= 20 then
+		pivot.Size = UDim2.fromOffset(20, 20)
+		pivot.Position = UDim2.fromScale(0.5, 0.5)
+		clover.ImageColor3 = Color3.new(1, 1, 1)
+		shedLeaves()
+	end
 
 	topLineGradient.Offset = Vector2.new(((t * 0.45) % 1) * 1.2 - 0.6, 0)
 	menuLineGradient.Offset = topLineGradient.Offset
