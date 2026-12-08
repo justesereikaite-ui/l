@@ -1424,6 +1424,7 @@ local features = { void = false, orbit = false }
 -- after physics (that is the position that gets sent out), and on the next render step you are
 -- put back on the orbit spot, so locally you keep orbiting the enemy while void keeps running
 local orbitGoal: CFrame? = nil
+local voidPosition: Vector3? = nil -- where void last put you (shown on the glass panel)
 local voidConnection: RBXScriptConnection? = nil
 local voidReturn: CFrame? = nil
 local savedDestroyHeight: number? = nil
@@ -1471,6 +1472,7 @@ local function stopVoid()
 		rootPart.CFrame = voidReturn
 	end
 	voidReturn = nil
+	voidPosition = nil
 	restoreVoidKill()
 end
 
@@ -1495,6 +1497,7 @@ local function startVoid()
 		)
 		part.AssemblyLinearVelocity = Vector3.zero
 		part.CFrame = CFrame.new(target) * part.CFrame.Rotation
+		voidPosition = target
 	end)
 	table.insert(connections, voidConnection :: RBXScriptConnection)
 end
@@ -2344,7 +2347,7 @@ local function updateCoords()
 		setIfChanged(coordSpeed, "--")
 		return
 	end
-	local p = rootPart.Position
+	local p = if features.void and voidPosition then voidPosition else rootPart.Position
 	local v = rootPart.AssemblyLinearVelocity
 	if p.X ~= p.X or p.Y ~= p.Y or p.Z ~= p.Z then
 		return
