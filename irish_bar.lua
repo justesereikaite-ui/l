@@ -1,6 +1,6 @@
--- irish.lol bar v4 — executor script (made for Delta).
+-- irish.lol bar v5 — executor script (made for Delta).
 -- Drag it anywhere (drop it near the top center and it snaps home), tap the clover for a spin burst,
--- tap the bar to fold/unfold it, RightShift hides it on PC. Running the script again plays the old bar out.
+-- tap the bar to open/close the menu, RightShift hides it on PC. Running the script again plays the old bar out.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -500,6 +500,7 @@ local stripReady = false
 local spinSpeed = SPIN_INTRO
 local glitchUntil, nextGlitch = 0, os.clock() + 4
 local ghostsVisible = false
+local fx = { sparkles = true, glitch = true, streaks = true, spinIdle = SPIN_IDLE }
 
 local function showStrip(visible: boolean)
 	if visible then
@@ -564,6 +565,8 @@ local function burstRing()
 	end)
 end
 
+local toggleMenu: () -> ()
+
 local function onTap(position: Vector3)
 	if not introDone or closing then
 		return
@@ -575,7 +578,7 @@ local function onTap(position: Vector3)
 		spinSpeed = SPIN_BURST
 		burstRing()
 	else
-		setCollapsed(true)
+		toggleMenu()
 	end
 end
 
@@ -831,7 +834,9 @@ end
 task.spawn(function()
 	task.wait(1.6)
 	while gui.Parent and not closing do
-		if math.random() < 0.45 or collapsed then
+		if not fx.sparkles then
+			-- paused from the menu
+		elseif math.random() < 0.45 or collapsed then
 			sparkle(content, math.random(4, TILE_WIDTH - 4), math.random(4, BAR_HEIGHT - 4), math.random(6, 9), GLINT_COLOR)
 		else
 			local x = titleHolder.AbsolutePosition.X - content.AbsolutePosition.X + math.random() * titleHolder.AbsoluteSize.X
@@ -844,7 +849,7 @@ end)
 task.spawn(function()
 	task.wait(2.5)
 	while gui.Parent and not closing do
-		if not collapsed then
+		if fx.streaks and not collapsed then
 			local streak = make("Frame", {
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.new(0.5, 0, 0, math.random(6, BAR_HEIGHT - 6)),
@@ -881,6 +886,378 @@ table.insert(connections, bar.InputEnded:Connect(function(input: InputObject)
 	end
 end))
 
+-- ── menu ───────────────────────────────────────────────────────────────
+
+local MENU_WIDTH, MENU_HEIGHT = 440, 290
+local MENU_FONT_SIZE = 13
+local TABS = { "main", "visuals", "player", "settings" }
+local menuOpen = false
+local menuClosedPos = UDim2.new(0.5, 0, 0, BAR_HEIGHT + STRIP_GAP + STRIP_HEIGHT + 2)
+local menuShownPos = UDim2.new(0.5, 0, 0, BAR_HEIGHT + STRIP_GAP + STRIP_HEIGHT + 10)
+
+local menu = make("Frame", {
+	Name = "Menu",
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = menuClosedPos,
+	Size = UDim2.fromOffset(MENU_WIDTH, MENU_HEIGHT),
+	BackgroundColor3 = C.bg,
+	BorderSizePixel = 0,
+	Active = true,
+	Visible = false,
+	ClipsDescendants = true,
+	ZIndex = 10,
+}, root)
+make("UIStroke", { Color = C.edgeHot, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, menu)
+local menuScale = make("UIScale", { Scale = 0.92 }, menu)
+local menuFill = make("Frame", {
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.new(1, 1, 1),
+	BorderSizePixel = 0,
+	ZIndex = 1,
+}, menu)
+make("UIGradient", { Rotation = 90, Color = ColorSequence.new(C.bgTop, C.bg) }, menuFill)
+local menuLine = make("Frame", {
+	Size = UDim2.new(1, 0, 0, 2),
+	BackgroundColor3 = Color3.new(1, 1, 1),
+	BorderSizePixel = 0,
+	ZIndex = 20,
+}, menu)
+local menuLineGradient = make("UIGradient", { Color = topLineGradient.Color }, menuLine)
+
+-- search, always at the top
+local searchBox = make("TextBox", {
+	Position = UDim2.fromOffset(10, 10),
+	Size = UDim2.new(1, -20, 0, 26),
+	BackgroundColor3 = C.tile,
+	BorderSizePixel = 0,
+	ClearTextOnFocus = false,
+	Font = STAT_FONT,
+	TextSize = MENU_FONT_SIZE,
+	Text = "",
+	PlaceholderText = "search...",
+	PlaceholderColor3 = C.dim,
+	TextColor3 = C.textHot,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 11,
+}, menu)
+make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, searchBox)
+local searchStroke = make("UIStroke", { Color = C.edge, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, searchBox)
+searchBox.Focused:Connect(function()
+	tween(searchStroke, 0.2, { Color = C.lineHot })
+end)
+searchBox.FocusLost:Connect(function()
+	tween(searchStroke, 0.2, { Color = C.edge })
+end)
+
+-- tab row under the search
+local tabBar = make("Frame", {
+	Position = UDim2.fromOffset(10, 42),
+	Size = UDim2.new(1, -20, 0, 24),
+	BackgroundTransparency = 1,
+	ZIndex = 11,
+}, menu)
+make("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	Padding = UDim.new(0, 4),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, tabBar)
+local underline = make("Frame", {
+	Position = UDim2.fromOffset(10, 66),
+	Size = UDim2.fromOffset(0, 2),
+	BackgroundColor3 = C.lineHot,
+	BorderSizePixel = 0,
+	ZIndex = 12,
+}, menu)
+
+local list = make("ScrollingFrame", {
+	Position = UDim2.fromOffset(10, 76),
+	Size = UDim2.new(1, -20, 1, -86),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 2,
+	ScrollBarImageColor3 = C.edgeHot,
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ScrollingDirection = Enum.ScrollingDirection.Y,
+	ZIndex = 11,
+}, menu)
+make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+make("UIPadding", {
+	PaddingTop = UDim.new(0, 1),
+	PaddingLeft = UDim.new(0, 1),
+	PaddingRight = UDim.new(0, 7),
+	PaddingBottom = UDim.new(0, 1),
+}, list)
+
+type Element = { frame: Frame, name: string, tab: string, searchable: boolean }
+local elements: { Element } = {}
+local currentTab = TABS[1]
+local layoutCounter = 0
+
+local function refreshList()
+	local query = string.lower(searchBox.Text)
+	for _, element in ipairs(elements) do
+		element.frame.Visible = if query == ""
+			then element.tab == currentTab
+			else element.searchable and string.find(string.lower(element.name), query, 1, true) ~= nil
+	end
+	list.CanvasPosition = Vector2.zero
+end
+searchBox:GetPropertyChangedSignal("Text"):Connect(refreshList)
+
+type TabButton = { button: TextButton, x: number, width: number }
+local tabButtons: { [string]: TabButton } = {}
+
+local function selectTab(name: string, animated: boolean)
+	currentTab = name
+	local seconds = if animated then 0.25 else 0
+	for tabName, entry in pairs(tabButtons) do
+		local active = tabName == name
+		tween(entry.button, seconds, {
+			TextColor3 = if active then C.textHot else C.dim,
+			BackgroundColor3 = if active then C.tile else C.bg,
+		})
+	end
+	local entry = tabButtons[name]
+	tween(underline, seconds, { Position = UDim2.fromOffset(10 + entry.x, 66), Size = UDim2.fromOffset(entry.width, 2) })
+	if searchBox.Text ~= "" then
+		searchBox.Text = ""
+	end
+	refreshList()
+end
+
+local tabX = 0
+for i, name in ipairs(TABS) do
+	local width = TextService:GetTextSize(name, MENU_FONT_SIZE, STAT_FONT, Vector2.new(400, 100)).X + 20
+	local button = make("TextButton", {
+		Size = UDim2.new(0, width, 1, 0),
+		BackgroundColor3 = C.bg,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		Font = STAT_FONT,
+		TextSize = MENU_FONT_SIZE,
+		Text = name,
+		TextColor3 = C.dim,
+		LayoutOrder = i,
+		ZIndex = 12,
+	}, tabBar)
+	tabButtons[name] = { button = button, x = tabX, width = width }
+	tabX += width + 4
+	button.Activated:Connect(function()
+		selectTab(name, true)
+	end)
+end
+
+local function row(tab: string, name: string, height: number, searchable: boolean): Frame
+	layoutCounter += 1
+	local frame = make("Frame", {
+		Size = UDim2.new(1, 0, 0, height),
+		BackgroundColor3 = C.tile,
+		BorderSizePixel = 0,
+		LayoutOrder = layoutCounter,
+		Visible = tab == currentTab,
+		ZIndex = 12,
+	}, list)
+	make("UIStroke", { Color = C.edge, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, frame)
+	make("TextLabel", {
+		Position = UDim2.fromOffset(10, 0),
+		Size = UDim2.new(1, -90, 0, if height > 30 then 24 else height),
+		BackgroundTransparency = 1,
+		Font = STAT_FONT,
+		TextSize = MENU_FONT_SIZE,
+		Text = name,
+		TextColor3 = if searchable then C.text else C.dim,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 13,
+	}, frame)
+	table.insert(elements, { frame = frame, name = name, tab = tab, searchable = searchable })
+	return frame
+end
+
+local function addNote(tab: string, text: string)
+	row(tab, text, 30, false)
+end
+
+local function addToggle(tab: string, name: string, default: boolean, callback: (boolean) -> ())
+	local frame = row(tab, name, 30, true)
+	local state = default
+	local switch = make("Frame", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(30, 14),
+		BackgroundColor3 = C.bg,
+		BorderSizePixel = 0,
+		ZIndex = 13,
+	}, frame)
+	local switchStroke = make("UIStroke", { Color = C.edge, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, switch)
+	local knob = make("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 2, 0.5, 0),
+		Size = UDim2.fromOffset(10, 10),
+		BackgroundColor3 = C.dim,
+		BorderSizePixel = 0,
+		ZIndex = 14,
+	}, switch)
+	local function render(seconds: number)
+		tween(knob, seconds, {
+			Position = if state then UDim2.new(1, -12, 0.5, 0) else UDim2.new(0, 2, 0.5, 0),
+			BackgroundColor3 = if state then C.lineHot else C.dim,
+		})
+		tween(switchStroke, seconds, { Color = if state then C.edgeHot else C.edge })
+	end
+	render(0)
+	local hit = make("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 15 }, frame)
+	hit.Activated:Connect(function()
+		state = not state
+		render(0.2)
+		callback(state)
+	end)
+end
+
+local sliderSetter: ((number) -> ())? = nil
+local sliderInput: InputObject? = nil
+
+local function addSlider(tab: string, name: string, min: number, max: number, step: number, default: number, callback: (number) -> ())
+	local frame = row(tab, name, 40, true)
+	local valueLabel = make("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -10, 0, 0),
+		Size = UDim2.fromOffset(70, 24),
+		BackgroundTransparency = 1,
+		Font = STAT_FONT,
+		TextSize = MENU_FONT_SIZE,
+		TextColor3 = C.textHot,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		ZIndex = 13,
+	}, frame)
+	local track = make("Frame", {
+		Position = UDim2.new(0, 10, 0, 28),
+		Size = UDim2.new(1, -20, 0, 4),
+		BackgroundColor3 = C.bg,
+		BorderSizePixel = 0,
+		ZIndex = 13,
+	}, frame)
+	local trackFill = make("Frame", {
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = C.lineHot,
+		BorderSizePixel = 0,
+		ZIndex = 14,
+	}, track)
+	local function set(raw: number)
+		local value = math.clamp(math.floor((raw - min) / step + 0.5) * step + min, min, max)
+		trackFill.Size = UDim2.fromScale((value - min) / (max - min), 1)
+		valueLabel.Text = tostring(value)
+		callback(value)
+	end
+	local function setFromX(x: number)
+		local width = track.AbsoluteSize.X
+		if width > 0 then
+			set(min + (max - min) * math.clamp((x - track.AbsolutePosition.X) / width, 0, 1))
+		end
+	end
+	set(default)
+	local hit = make("TextButton", {
+		Position = UDim2.fromOffset(0, 18),
+		Size = UDim2.new(1, 0, 0, 22),
+		BackgroundTransparency = 1,
+		Text = "",
+		ZIndex = 15,
+	}, frame)
+	hit.InputBegan:Connect(function(input: InputObject)
+		local kind = input.UserInputType
+		if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
+			sliderSetter = setFromX
+			sliderInput = input
+			setFromX(input.Position.X)
+		end
+	end)
+end
+
+table.insert(connections, UserInputService.InputChanged:Connect(function(input: InputObject)
+	local setter, active = sliderSetter, sliderInput
+	if not setter or not active then
+		return
+	end
+	local isMouseDrag = active.UserInputType == Enum.UserInputType.MouseButton1
+		and input.UserInputType == Enum.UserInputType.MouseMovement
+	if input == active or isMouseDrag then
+		setter(input.Position.X)
+	end
+end))
+
+table.insert(connections, UserInputService.InputEnded:Connect(function(input: InputObject)
+	local active = sliderInput
+	if active and (input == active or input.UserInputType == active.UserInputType) then
+		sliderSetter = nil
+		sliderInput = nil
+	end
+end))
+
+local function addButton(tab: string, name: string, callback: () -> ())
+	local frame = row(tab, name, 30, true)
+	make("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -10, 0.5, 0),
+		Size = UDim2.fromOffset(20, 20),
+		BackgroundTransparency = 1,
+		Font = STAT_FONT,
+		TextSize = MENU_FONT_SIZE,
+		Text = ">",
+		TextColor3 = C.edgeHot,
+		ZIndex = 13,
+	}, frame)
+	local hit = make("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 15 }, frame)
+	hit.Activated:Connect(function()
+		frame.BackgroundColor3 = C.edgeHot
+		tween(frame, 0.35, { BackgroundColor3 = C.tile }, Enum.EasingStyle.Quad)
+		callback()
+	end)
+end
+
+-- contents
+addNote("main", "empty - features go here")
+addNote("visuals", "empty - features go here")
+addNote("player", "empty - features go here")
+
+addToggle("settings", "sparkles", true, function(on) fx.sparkles = on end)
+addToggle("settings", "glitch effect", true, function(on) fx.glitch = on end)
+addToggle("settings", "light streaks", true, function(on) fx.streaks = on end)
+addToggle("settings", "fps / ping strip", true, function(on)
+	if introDone then
+		showStrip(on)
+	end
+end)
+addSlider("settings", "clover spin speed", 0, 600, 10, SPIN_IDLE, function(value) fx.spinIdle = value end)
+addButton("settings", "reset bar position", function()
+	tween(root, 0.35, { Position = homePos }, Enum.EasingStyle.Back)
+	env.__irishLolPos = nil
+end)
+addButton("settings", "unload", function()
+	close()
+end)
+
+selectTab(TABS[1], false)
+
+toggleMenu = function()
+	menuOpen = not menuOpen
+	if menuOpen then
+		menu.Visible = true
+		menu.Position = menuClosedPos
+		menuScale.Scale = 0.92
+		tween(menu, 0.35, { Position = menuShownPos }, Enum.EasingStyle.Back)
+		tween(menuScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+	else
+		searchBox:ReleaseFocus()
+		tween(menu, 0.2, { Position = menuClosedPos }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local shrink = tween(menuScale, 0.2, { Scale = 0.92 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		shrink.Completed:Connect(function(state)
+			if state == Enum.PlaybackState.Completed and not menuOpen then
+				menu.Visible = false
+			end
+		end)
+	end
+end
+
 -- ── per frame ──────────────────────────────────────────────────────────
 
 local frames, sampleClock = 0, 0
@@ -898,14 +1275,15 @@ table.insert(connections, RunService.RenderStepped:Connect(function(dt: number)
 	local ease = 1 - math.exp(-step * 6)
 
 	-- clover: bursts decay back to a steady idle spin
-	spinSpeed += (SPIN_IDLE - spinSpeed) * (1 - math.exp(-step * 1.6))
+	spinSpeed += (fx.spinIdle - spinSpeed) * (1 - math.exp(-step * 1.6))
 	pivot.Rotation = (pivot.Rotation + spinSpeed * step) % 360
 
 	topLineGradient.Offset = Vector2.new(((t * 0.45) % 1) * 1.2 - 0.6, 0)
+	menuLineGradient.Offset = topLineGradient.Offset
 	scanline.Position = UDim2.new(0, 0, (t * 0.35) % 1, 0)
 
 	-- glitch: a few letters scramble, chromatic ghosts split off, the title jitters
-	if introDone and not collapsed and t >= nextGlitch then
+	if fx.glitch and introDone and not collapsed and t >= nextGlitch then
 		glitchUntil = t + 0.18
 		nextGlitch = t + 5 + math.random() * 4
 		for _ = 1, math.random(1, 3) do
