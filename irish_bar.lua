@@ -1416,7 +1416,7 @@ local voidStepTime = 0.0001       -- seconds per +VOID_STEP (tp speed slider, sh
 local VOID_RADIUS = 88888888      -- circle radius in studs (x/z plane)
 local voidCircleTime = 0.0001     -- seconds per full circle (sway slider, shown in ms)
 
-local features = { void = false }
+local features = { void = false, orbit = false }
 local voidConnection: RBXScriptConnection? = nil
 local voidReturn: CFrame? = nil
 local savedDestroyHeight: number? = nil
@@ -1588,6 +1588,181 @@ addPanelSlider(voidOptions, "tp speed", 0.1, 1, 0.1, voidStepTime * 1000, functi
 end)
 addPanelSlider(voidOptions, "sway", 0.1, 1, 0.1, voidCircleTime * 1000, function(ms)
 	voidCircleTime = ms / 1000
+end)
+
+-- method picker inside a card's customization panel
+local function addPanelChoice(panel: Frame, name: string, options: { string }, default: string, callback: (string) -> ())
+	local frame = make("Frame", {
+		Size = UDim2.new(1, 0, 0, 44),
+		BackgroundTransparency = 1,
+		ZIndex = 14,
+	}, panel)
+	make("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 18),
+		BackgroundTransparency = 1,
+		Font = STAT_FONT,
+		TextSize = 12,
+		Text = name,
+		TextColor3 = C.text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 14,
+	}, frame)
+	local row = make("Frame", {
+		Position = UDim2.fromOffset(0, 20),
+		Size = UDim2.new(1, 0, 0, 22),
+		BackgroundTransparency = 1,
+		ZIndex = 14,
+	}, frame)
+	make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4) }, row)
+	local buttons: { [string]: TextButton } = {}
+	local function render(selected: string)
+		for option, button in pairs(buttons) do
+			local on = option == selected
+			tween(button, 0.18, {
+				BackgroundColor3 = if on then CHECK_ON else C.bg,
+				TextColor3 = if on then Color3.new(1, 1, 1) else C.dim,
+			}, Enum.EasingStyle.Quad)
+		end
+	end
+	for _, option in ipairs(options) do
+		local button = make("TextButton", {
+			Size = UDim2.new(1 / #options, -4, 1, 0),
+			BackgroundColor3 = C.bg,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Font = STAT_FONT,
+			TextSize = 12,
+			Text = option,
+			TextColor3 = C.dim,
+			ZIndex = 15,
+		}, row)
+		make("UIStroke", { Color = C.edge, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, button)
+		buttons[option] = button
+		button.Activated:Connect(function()
+			render(option)
+			callback(option)
+		end)
+	end
+	render(default)
+	callback(default)
+end
+
+-- orbit (Rivals): stick to the nearest enemy and sway around them
+-- circle: 5 studs behind their back, follow speed 100000000000
+-- round:  5 studs above them,      follow speed 10000000
+-- both sway in a 2 stud circle at 10 rad/s
+local ORBIT_METHODS = {
+	circle = { offset = CFrame.new(0, 0, 5), followSpeed = 100000000000 },
+	round = { offset = CFrame.new(0, 5, 0), followSpeed = 10000000 },
+}
+local ORBIT_SWAY_RADIUS = 2
+local ORBIT_SWAY_SPEED = 10
+
+local orbitMethod = "circle"
+local orbitConnection: RBXScriptConnection? = nil
+local orbitTarget: Player? = nil
+
+-- teammates are skipped by Player.Team; how Rivals assigns teams is not verified
+local function isEnemy(player: Player): boolean
+	local me = Players.LocalPlayer
+	if player == me then
+		return false
+	end
+	if me.Team ~= nil and player.Team ~= nil and me.Team == player.Team then
+		return false
+	end
+	return true
+end
+
+local function aliveRoot(player: Player): BasePart?
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	if humanoid and humanoid.Health > 0 and rootPart and rootPart:IsA("BasePart") then
+		return rootPart
+	end
+	return nil
+end
+
+local function pickTarget(from: Vector3): Player?
+	local best: Player? = nil
+	local bestDistance = math.huge
+	for _, player in ipairs(Players:GetPlayers()) do
+		if isEnemy(player) then
+			local rootPart = aliveRoot(player)
+			if rootPart then
+				local distance = (rootPart.Position - from).Magnitude
+				if distance < bestDistance then
+					best, bestDistance = player, distance
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function stopOrbit()
+	if orbitConnection then
+		orbitConnection:Disconnect()
+		orbitConnection = nil
+	end
+	orbitTarget = nil
+end
+
+local function startOrbit()
+	stopOrbit()
+	local elapsed = 0
+	orbitConnection = RunService.Heartbeat:Connect(function(dt: number)
+		if features.void then
+			return
+		end
+		local me = getRootPart()
+		if not me then
+			return
+		end
+		local target = orbitTarget
+		local targetRoot = if target and isEnemy(target) then aliveRoot(target) else nil
+		if not targetRoot then
+			orbitTarget = pickTarget(me.Position)
+			targetRoot = if orbitTarget then aliveRoot(orbitTarget) else nil
+		end
+		if not targetRoot then
+			return
+		end
+
+		elapsed += dt
+		local method = ORBIT_METHODS[orbitMethod]
+		local angle = elapsed * ORBIT_SWAY_SPEED
+		local anchor = targetRoot.CFrame * method.offset
+		local goal = anchor.Position + Vector3.new(math.cos(angle) * ORBIT_SWAY_RADIUS, 0, math.sin(angle) * ORBIT_SWAY_RADIUS)
+
+		local delta = goal - me.Position
+		local distance = delta.Magnitude
+		local maxStep = method.followSpeed * dt
+		local position = if distance <= maxStep or distance == 0 then goal else me.Position + delta.Unit * maxStep
+		if position.X ~= position.X or position.Y ~= position.Y or position.Z ~= position.Z then
+			return
+		end
+		me.AssemblyLinearVelocity = Vector3.zero
+		local look = Vector3.new(targetRoot.Position.X, position.Y, targetRoot.Position.Z)
+		me.CFrame = if (look - position).Magnitude > 0.01 then CFrame.lookAt(position, look) else CFrame.new(position)
+	end)
+	table.insert(connections, orbitConnection :: RBXScriptConnection)
+end
+
+local orbitOptions = addExpandableToggle("main", "orbit", false, function(on)
+	features.orbit = on
+	if on then
+		startOrbit()
+	else
+		stopOrbit()
+	end
+end)
+addPanelChoice(orbitOptions, "method", { "circle", "round" }, "circle", function(method)
+	orbitMethod = method
 end)
 
 selectTab(TABS[1], false)
