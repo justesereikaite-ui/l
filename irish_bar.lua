@@ -1,4 +1,4 @@
--- irish.lol bar v8 — executor script (made for Delta).
+-- irish.lol bar v9 — executor script (made for Delta).
 -- Fixed at the top center. Tap the clover for a spin burst,
 -- tap the bar to open/close the menu, RightShift hides it on PC. Running the script again plays the old bar out.
 
@@ -1186,13 +1186,16 @@ end
 local CHECK_OFF = Color3.fromRGB(255, 255, 255)
 local CHECK_ON = Color3.fromRGB(40, 120, 255)
 
--- row with a name, a square checkbox on the right (white = off, blue = on)
--- and a down arrow in front of it that opens/closes a panel for the option's customizations
+-- compact card: name, a down arrow, and a square checkbox (white = off, blue = on);
+-- the arrow opens/closes a panel for the option's customizations
+local CARD_WIDTH = 230
+local CHECK_GLOW = Color3.fromRGB(110, 170, 255)
+
 local function addExpandableToggle(tab: string, name: string, default: boolean, callback: (boolean) -> ()): Frame
 	layoutCounter += 1
 	local HEADER = 30
 	local outer = make("Frame", {
-		Size = UDim2.new(1, 0, 0, HEADER),
+		Size = UDim2.fromOffset(CARD_WIDTH, HEADER),
 		BackgroundColor3 = C.tile,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
@@ -1200,49 +1203,112 @@ local function addExpandableToggle(tab: string, name: string, default: boolean, 
 		Visible = tab == currentTab,
 		ZIndex = 12,
 	}, list)
-	make("UIStroke", { Color = C.edge, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, outer)
-	make("TextLabel", {
-		Position = UDim2.fromOffset(10, 0),
-		Size = UDim2.new(1, -90, 0, HEADER),
+	local outerStroke = make("UIStroke", { Color = C.edge, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, outer)
+	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(170, 170, 170)) }, outer)
+	table.insert(elements, { frame = outer, name = name, tab = tab, searchable = true })
+
+	local accent = make("Frame", {
+		Size = UDim2.fromOffset(2, HEADER),
+		BackgroundColor3 = C.edge,
+		BorderSizePixel = 0,
+		ZIndex = 14,
+	}, outer)
+	local label = make("TextLabel", {
+		Position = UDim2.fromOffset(12, 0),
+		Size = UDim2.new(1, -80, 0, HEADER),
 		BackgroundTransparency = 1,
-		Font = STAT_FONT,
+		Font = Enum.Font.GothamBold,
 		TextSize = MENU_FONT_SIZE,
 		Text = name,
 		TextColor3 = C.text,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 13,
 	}, outer)
-	table.insert(elements, { frame = outer, name = name, tab = tab, searchable = true })
 
 	-- checkbox
 	local state = default
 	local box = make("Frame", {
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -10, 0, HEADER / 2),
+		Position = UDim2.new(1, -9, 0, HEADER / 2),
 		Size = UDim2.fromOffset(16, 16),
-		BackgroundColor3 = if state then CHECK_ON else CHECK_OFF,
+		BackgroundColor3 = CHECK_OFF,
 		BorderSizePixel = 0,
 		ZIndex = 13,
 	}, outer)
-	make("UIStroke", { Color = C.edgeHot, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, box)
+	local boxStroke = make("UIStroke", { Color = C.edgeHot, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, box)
 	local boxScale = make("UIScale", { Scale = 1 }, box)
+	local tick = make("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamBold,
+		TextSize = 13,
+		Text = "✓",
+		TextColor3 = Color3.new(1, 1, 1),
+		TextTransparency = 1,
+		ZIndex = 14,
+	}, box)
+	local tickScale = make("UIScale", { Scale = 0.4 }, tick)
+	local glowTween: Tween? = nil
+
+	local function render(seconds: number)
+		tween(box, seconds, { BackgroundColor3 = if state then CHECK_ON else CHECK_OFF }, Enum.EasingStyle.Quad)
+		tween(tick, seconds, { TextTransparency = if state then 0 else 1 }, Enum.EasingStyle.Quad)
+		tween(tickScale, seconds * 1.5, { Scale = if state then 1 else 0.4 }, Enum.EasingStyle.Back)
+		tween(accent, seconds, { BackgroundColor3 = if state then CHECK_ON else C.edge }, Enum.EasingStyle.Quad)
+		tween(label, seconds, { TextColor3 = if state then C.textHot else C.text }, Enum.EasingStyle.Quad)
+		tween(outerStroke, seconds, { Color = if state then CHECK_ON else C.edge }, Enum.EasingStyle.Quad)
+		if glowTween then
+			glowTween:Cancel()
+			glowTween = nil
+		end
+		if state then
+			boxStroke.Color = CHECK_GLOW
+			boxStroke.Thickness = 1
+			glowTween = tween(boxStroke, 0.9, { Thickness = 2.5 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+		else
+			boxStroke.Thickness = 1
+			tween(boxStroke, seconds, { Color = C.edgeHot })
+		end
+	end
+	render(0)
+
+	local function pulseRing()
+		local center = box.AbsolutePosition + box.AbsoluteSize / 2
+		local ring = make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(center.X, center.Y),
+			Size = UDim2.fromOffset(16, 16),
+			BackgroundTransparency = 1,
+			ZIndex = 30,
+		}, gui)
+		local ringStroke = make("UIStroke", { Color = CHECK_GLOW, Thickness = 2 }, ring)
+		tween(ring, 0.4, { Size = UDim2.fromOffset(38, 38) })
+		tween(ringStroke, 0.4, { Transparency = 1 })
+		task.delay(0.45, function()
+			ring:Destroy()
+		end)
+	end
+
 	local boxHit = make("TextButton", {
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -2, 0, 0),
 		Size = UDim2.fromOffset(32, HEADER),
+		Position = UDim2.new(1, 0, 0, 0),
 		BackgroundTransparency = 1,
 		Text = "",
 		ZIndex = 15,
 	}, outer)
 	boxHit.Activated:Connect(function()
 		state = not state
-		tween(box, 0.18, { BackgroundColor3 = if state then CHECK_ON else CHECK_OFF }, Enum.EasingStyle.Quad)
-		boxScale.Scale = 0.75
-		tween(boxScale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
+		boxScale.Scale = 0.7
+		tween(boxScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+		render(0.2)
+		if state then
+			pulseRing()
+		end
 		callback(state)
 	end)
 
-	-- arrow in front of the box + customization panel
+	-- customization panel under the header
 	local panel = make("Frame", {
 		Position = UDim2.fromOffset(0, HEADER),
 		Size = UDim2.new(1, 0, 0, 0),
@@ -1251,11 +1317,7 @@ local function addExpandableToggle(tab: string, name: string, default: boolean, 
 		ZIndex = 13,
 	}, outer)
 	local panelLayout = make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, panel)
-	make("UIPadding", {
-		PaddingLeft = UDim.new(0, 10),
-		PaddingRight = UDim.new(0, 10),
-		PaddingBottom = UDim.new(0, 8),
-	}, panel)
+	make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingBottom = UDim.new(0, 8) }, panel)
 	make("Frame", {
 		Size = UDim2.new(1, 0, 0, 1),
 		BackgroundColor3 = C.edge,
@@ -1266,27 +1328,27 @@ local function addExpandableToggle(tab: string, name: string, default: boolean, 
 
 	local expanded = false
 	local function openHeight(): number
-		return HEADER + math.max(36, panelLayout.AbsoluteContentSize.Y + 8)
+		return HEADER + math.max(30, panelLayout.AbsoluteContentSize.Y + 8)
 	end
 	local arrow = make("TextButton", {
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -34, 0, HEADER / 2),
-		Size = UDim2.fromOffset(24, 24),
+		Position = UDim2.new(1, -30, 0, HEADER / 2),
+		Size = UDim2.fromOffset(22, 22),
 		BackgroundTransparency = 1,
 		Font = Enum.Font.SourceSansBold,
-		TextSize = 14,
+		TextSize = 13,
 		Text = "▼",
-		TextColor3 = C.textHot,
+		TextColor3 = C.dim,
 		ZIndex = 15,
 	}, outer)
 	arrow.Activated:Connect(function()
 		expanded = not expanded
-		tween(arrow, 0.25, { Rotation = if expanded then 180 else 0 }, Enum.EasingStyle.Quad)
-		tween(outer, 0.3, { Size = UDim2.new(1, 0, 0, if expanded then openHeight() else HEADER) })
+		tween(arrow, 0.35, { Rotation = if expanded then 180 else 0, TextColor3 = if expanded then C.textHot else C.dim }, Enum.EasingStyle.Back)
+		tween(outer, 0.35, { Size = UDim2.fromOffset(CARD_WIDTH, if expanded then openHeight() else HEADER) })
 	end)
 	panelLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
 		if expanded then
-			outer.Size = UDim2.new(1, 0, 0, openHeight())
+			outer.Size = UDim2.fromOffset(CARD_WIDTH, openHeight())
 		end
 	end)
 	return panel
