@@ -1746,7 +1746,7 @@ local function startOrbit()
 		local target = orbitTarget
 		local targetRoot = if target and isEnemy(target) then aliveRoot(target) else nil
 		if not targetRoot then
-			orbitTarget = pickTarget(me.Position)
+			orbitTarget = pickTarget(if features.void and voidReturn then voidReturn.Position else me.Position)
 			targetRoot = if orbitTarget then aliveRoot(orbitTarget) else nil
 		end
 		if not targetRoot then
