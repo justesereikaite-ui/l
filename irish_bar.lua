@@ -1412,9 +1412,9 @@ end
 -- void: teleports the character far out and keeps moving it every frame
 local VOID_START = Vector3.new(88888888, -27899000, -98768928)
 local VOID_STEP = 100000          -- added to x and y every VOID_STEP_TIME
-local voidStepTime = 0.1          -- seconds per +VOID_STEP (tp speed slider)
+local voidStepTime = 0.0001       -- seconds per +VOID_STEP (tp speed slider, shown in ms)
 local VOID_RADIUS = 88888888      -- circle radius in studs (x/z plane)
-local voidCircleTime = 0.1        -- seconds per full circle (sway slider)
+local voidCircleTime = 0.0001     -- seconds per full circle (sway slider, shown in ms)
 
 local features = { void = false }
 local voidConnection: RBXScriptConnection? = nil
@@ -1556,7 +1556,7 @@ local function addPanelSlider(panel: Frame, name: string, min: number, max: numb
 		local alpha = (value - min) / (max - min)
 		tween(trackFill, 0.08, { Size = UDim2.fromScale(alpha, 1) }, Enum.EasingStyle.Quad)
 		tween(knob, 0.08, { Position = UDim2.fromScale(alpha, 0.5) }, Enum.EasingStyle.Quad)
-		valueLabel.Text = string.format("%.1fs", value)
+		valueLabel.Text = string.format("%.1fms", value)
 		callback(value)
 	end
 	local function setFromX(x: number)
@@ -1583,11 +1583,11 @@ local function addPanelSlider(panel: Frame, name: string, min: number, max: numb
 	end)
 end
 
-addPanelSlider(voidOptions, "tp speed", 0.1, 1, 0.1, voidStepTime, function(value)
-	voidStepTime = value
+addPanelSlider(voidOptions, "tp speed", 0.1, 1, 0.1, voidStepTime * 1000, function(ms)
+	voidStepTime = ms / 1000
 end)
-addPanelSlider(voidOptions, "sway", 0.1, 1, 0.1, voidCircleTime, function(value)
-	voidCircleTime = value
+addPanelSlider(voidOptions, "sway", 0.1, 1, 0.1, voidCircleTime * 1000, function(ms)
+	voidCircleTime = ms / 1000
 end)
 
 selectTab(TABS[1], false)
