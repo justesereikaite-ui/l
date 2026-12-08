@@ -1,5 +1,5 @@
 -- 3D blue tactical viewmodel arms built from Parts, locked to the camera (client-side Luau).
--- Original design: blue sleeves, teal-trimmed bracers, slim forearms, fingerless dark gloves.
+-- Original design: blue sleeves, long navy fingerless gloves with an angular shard pattern.
 -- HIDE_GAME_ARMS uses name guesses; Rivals' real viewmodel part names are NOT measured.
 
 local Players = game:GetService("Players")
@@ -18,7 +18,25 @@ local CONFIG = {
 	SLEEVE_DARK = Color3.fromRGB(26, 58, 140),
 	TRIM   = Color3.fromRGB(95, 242, 208),
 	SKIN   = Color3.fromRGB(232, 181, 146),
-	GLOVE  = Color3.fromRGB(22, 26, 34),
+	GLOVE_NAVY = Color3.fromRGB(20, 24, 52),
+	PALM   = Color3.fromRGB(70, 170, 235),
+	STUD   = Color3.fromRGB(225, 230, 240),
+}
+
+-- Angular shard pattern on the top of the glove (original layout).
+local B, C, P, W = Color3.fromRGB(40, 110, 230), Color3.fromRGB(80, 200, 245), Color3.fromRGB(240, 90, 130), Color3.fromRGB(230, 235, 245)
+local SHARDS = {
+	{ -0.06, 0.163, -1.98, 30, 0.07, 0.2, B },
+	{ 0.06, 0.163, -2.02, -40, 0.05, 0.16, C },
+	{ 0.0, 0.163, -2.17, 65, 0.04, 0.22, P },
+	{ -0.07, 0.163, -2.3, -20, 0.06, 0.14, W },
+	{ 0.07, 0.163, -2.28, 15, 0.06, 0.18, B },
+	{ -0.1, 0.088, -2.45, 50, 0.08, 0.16, C },
+	{ 0.05, 0.088, -2.47, -30, 0.1, 0.12, B },
+	{ -0.02, 0.088, -2.6, 75, 0.04, 0.24, P },
+	{ 0.11, 0.088, -2.62, 25, 0.06, 0.12, C },
+	{ -0.1, 0.088, -2.68, -55, 0.05, 0.12, W },
+	{ 0.03, 0.088, -2.7, 10, 0.08, 0.06, B },
 }
 
 local camera = workspace.CurrentCamera
@@ -48,23 +66,27 @@ local function buildArm(side) -- side: 1 = right, -1 = left
 	-- Sleeve with a darker seam panel
 	addPart(Vector3.new(1.7, 0.46, 0.46), at(0, 0, -0.85) * CYL_Z, CONFIG.SLEEVE, Enum.Material.Fabric, Enum.PartType.Cylinder)
 	addPart(Vector3.new(0.08, 0.06, 1.5), at(0.2, 0.17, -0.85), CONFIG.SLEEVE_DARK)
-	-- Bracer with teal trim rings
-	addPart(Vector3.new(0.3, 0.52, 0.52), at(0, 0, -1.78) * CYL_Z, CONFIG.SLEEVE_DARK, Enum.Material.Metal, Enum.PartType.Cylinder)
-	addPart(Vector3.new(0.05, 0.54, 0.54), at(0, 0, -1.66) * CYL_Z, CONFIG.TRIM, Enum.Material.Neon, Enum.PartType.Cylinder)
-	addPart(Vector3.new(0.05, 0.54, 0.54), at(0, 0, -1.9) * CYL_Z, CONFIG.TRIM, Enum.Material.Neon, Enum.PartType.Cylinder)
-	-- Slim forearm
-	addPart(Vector3.new(0.45, 0.3, 0.3), at(0, 0, -2.15) * CYL_Z, CONFIG.SKIN, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
-	-- Glove palm + knuckle strip
-	addPart(Vector3.new(0.36, 0.17, 0.4), at(0, 0, -2.55), CONFIG.GLOVE, Enum.Material.Fabric)
-	addPart(Vector3.new(0.3, 0.03, 0.05), at(0, 0.09, -2.7), CONFIG.TRIM, Enum.Material.Neon)
-	-- Fingers: dark glove base, exposed skin tips
+	-- Long fingerless glove: navy cuff with studs, covered forearm, shard pattern, light palm
+	addPart(Vector3.new(0.3, 0.44, 0.44), at(0, 0, -1.78) * CYL_Z, CONFIG.GLOVE_NAVY, Enum.Material.Fabric, Enum.PartType.Cylinder)
+	for i = -1, 1 do
+		addPart(Vector3.new(0.05, 0.05, 0.05), at(i * 0.11, 0.215, -1.78) * CFrame.Angles(0, math.rad(45), 0), CONFIG.STUD, Enum.Material.Metal)
+	end
+	addPart(Vector3.new(0.5, 0.32, 0.32), at(0, 0, -2.15) * CYL_Z, CONFIG.GLOVE_NAVY, Enum.Material.Fabric, Enum.PartType.Cylinder)
+	addPart(Vector3.new(0.36, 0.17, 0.4), at(0, 0, -2.55), CONFIG.GLOVE_NAVY, Enum.Material.Fabric)
+	addPart(Vector3.new(0.34, 0.02, 0.38), at(0, -0.09, -2.55), CONFIG.PALM, Enum.Material.Fabric)
+	for _, sh in ipairs(SHARDS) do -- { x, y, z, yawDeg, width, length, color }
+		addPart(Vector3.new(sh[5], 0.012, sh[6]), at(sh[1], sh[2], sh[3]) * CFrame.Angles(0, math.rad(sh[4]) * side, 0), sh[7])
+	end
+	-- Fingers: navy glove base, exposed skin tips
 	for i = 0, 3 do
 		local x = -0.13 + i * 0.087
-		addPart(Vector3.new(0.07, 0.07, 0.12), at(x, 0, -2.81), CONFIG.GLOVE, Enum.Material.Fabric)
+		addPart(Vector3.new(0.07, 0.07, 0.12), at(x, 0, -2.81), CONFIG.GLOVE_NAVY, Enum.Material.Fabric)
 		addPart(Vector3.new(0.065, 0.065, 0.14), at(x, -0.02, -2.93) * CFrame.Angles(math.rad(-25), 0, 0), CONFIG.SKIN)
 	end
 	-- Thumb, pointed inward
-	addPart(Vector3.new(0.08, 0.08, 0.22), at(-0.2, -0.02, -2.5) * CFrame.Angles(0, side * math.rad(-35), 0), CONFIG.SKIN)
+	local thumb = at(-0.2, -0.02, -2.5) * CFrame.Angles(0, side * math.rad(-35), 0)
+	addPart(Vector3.new(0.085, 0.085, 0.13), thumb * CFrame.new(0, 0, 0.04), CONFIG.GLOVE_NAVY, Enum.Material.Fabric)
+	addPart(Vector3.new(0.075, 0.075, 0.1), thumb * CFrame.new(0, 0, -0.09), CONFIG.SKIN)
 end
 
 buildArm(1)
