@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laser Chess</title>
+<meta name="claude:search" content="A silly chess game where you pick a cartoon opponent. Picking Levy and then trying to switch makes him laser the other character off the screen, and if you are winning against Coach, Levy shows up, lasers all your rooks and screams. Board game, arcade chess parody.">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Nunito:wght@400;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: loud, goofy arcade chess
+   IDEA: a neon arcade cabinet with a chessboard inside
+   PICTURE: the board itself, character cards above it
+   COLOUR and TYPE: deep violet field, hot red lasers, lime board; Bungee + Nunito
+   LAYOUT: title, character row, board, status; stacks on phones */
+:root{color-scheme:dark;--bg:#1a0b2e;--ink:#f4f0ff;--l:#c8f169;--d:#3d7a3a;--red:#ff2a3d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(circle at 50% 0,#3a1670,var(--bg) 60%);color:var(--ink);font:16px/1.5 Nunito,sans-serif;overflow-x:clip;min-height:100vh}
+main{max-width:620px;margin:auto;padding:20px 14px 40px}
+h1{font:40px/1.05 Bungee,sans-serif;margin:0 0 6px;text-align:center;color:#ffd84a;text-shadow:0 0 18px #ff2a3d88}
+p.sub{text-align:center;margin:0 0 16px;opacity:.85}
+#chars{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:14px;min-height:150px}
+.card{width:120px;padding:8px;border-radius:14px;background:#2b1350;border:3px solid #5b3a90;cursor:pointer;text-align:center;font-weight:800;color:var(--ink);font-family:inherit;font-size:15px;transition:transform .15s}
+.card:hover{transform:translateY(-3px)}.card:focus-visible{outline:3px solid #ffd84a}
+.card.sel{border-color:#ffd84a;box-shadow:0 0 18px #ffd84a88}
+.card svg{width:90px;height:90px;display:block;margin:auto}
+.card.boom{animation:boom .6s forwards}
+@keyframes boom{40%{transform:scale(1.3);filter:brightness(4) hue-rotate(-60deg)}100%{transform:scale(0);opacity:0}}
+#board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;width:100%;border:8px solid #2b1350;border-radius:10px;box-shadow:0 0 30px #000a;user-select:none}
+.sq{display:flex;align-items:center;justify-content:center;font-size:clamp(26px,8vw,52px);line-height:1;cursor:pointer;position:relative}
+.sq.l{background:var(--l)}.sq.d{background:var(--d)}
+.sq.pick{box-shadow:inset 0 0 0 4px #ffd84a}.sq.mv::after{content:"";width:28%;height:28%;border-radius:50%;background:#0006;position:absolute}
+.sq.last{filter:brightness(1.15) saturate(1.3)}
+.w{color:#fff;text-shadow:0 0 2px #000,0 2px 2px #000}.b{color:#111;text-shadow:0 0 2px #fff8}
+.sq.zap{animation:zap .7s}
+@keyframes zap{0%,100%{}50%{background:#fff;box-shadow:0 0 30px var(--red)}}
+#status{text-align:center;font-weight:800;font-size:18px;margin:12px 0;min-height:27px}
+.row{display:flex;gap:10px;justify-content:center}
+button.b2{min-height:44px;padding:0 18px;border-radius:10px;border:0;background:#ffd84a;color:#1a0b2e;font:800 16px Nunito,sans-serif;cursor:pointer}
+.laser{position:fixed;height:8px;transform-origin:0 50%;background:linear-gradient(90deg,#fff,var(--red) 30%,#ff9a3d);box-shadow:0 0 16px 6px var(--red);border-radius:4px;z-index:9;pointer-events:none;animation:las .55s forwards}
+@keyframes las{0%{opacity:0}15%{opacity:1}80%{opacity:1}100%{opacity:0}}
+#popup{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:8;pointer-events:none}
+#popup.on{display:flex}
+#popup div{text-align:center;animation:shake .12s infinite}
+#popup svg{width:180px;height:180px}
+#popup b{display:block;font:44px Bungee,sans-serif;color:var(--red);text-shadow:0 0 12px #000}
+@keyframes shake{0%{transform:translate(2px,-2px)}50%{transform:translate(-3px,2px)}100%{transform:translate(1px,3px)}}
+@media(prefers-reduced-motion:reduce){#popup div,.card.boom{animation:none}.card.boom{opacity:0}}
+@media(max-width:600px){h1{font-size:32px}.card{width:100px}.card svg{width:70px;height:70px}}
+</style></head><body>
+<main>
+<h1>Laser Chess</h1>
+<p class="sub">Pick your opponent. Choose wisely. Levy does not like being replaced.</p>
+<div id="chars"></div>
+<div id="board"></div>
+<div id="status"></div>
+<div class="row"><button class="b2" id="newg">New game</button></div>
+</main>
+<div id="popup"><div id="popin"></div></div>
+<script>
+{
+const FACES={
+levy:`<svg viewBox="0 0 100 100"><circle cx="50" cy="55" r="34" fill="#f1c7a0"/><path d="M16 46c2-26 66-30 68 0-10-12-56-14-68 0z" fill="#3b2414"/><circle cx="38" cy="54" r="7" fill="#fff"/><circle cx="62" cy="54" r="7" fill="#fff"/><circle cx="38" cy="54" r="3.5" fill="#e0102a"/><circle cx="62" cy="54" r="3.5" fill="#e0102a"/><path d="M28 43l16 5M72 43l-16 5" stroke="#3b2414" stroke-width="4"/><ellipse cx="50" cy="74" rx="11" ry="7" fill="#7a1020"/></svg>`,
+coach:`<svg viewBox="0 0 100 100"><circle cx="50" cy="55" r="34" fill="#c98e62"/><rect x="18" y="22" width="64" height="18" rx="8" fill="#1f5bd6"/><rect x="50" y="34" width="38" height="7" rx="3" fill="#1f5bd6"/><circle cx="38" cy="56" r="4" fill="#222"/><circle cx="62" cy="56" r="4" fill="#222"/><path d="M38 72q12 8 24 0" stroke="#222" stroke-width="4" fill="none"/><path d="M50 82v10" stroke="#ccc" stroke-width="3"/><circle cx="50" cy="94" r="4" fill="#ccc"/></svg>`,
+granny:`<svg viewBox="0 0 100 100"><circle cx="50" cy="20" r="13" fill="#ddd"/><circle cx="50" cy="56" r="34" fill="#f5d2b8"/><path d="M16 50c0-26 68-26 68 0-8-14-60-14-68 0z" fill="#ddd"/><circle cx="38" cy="56" r="8" fill="none" stroke="#555" stroke-width="3"/><circle cx="62" cy="56" r="8" fill="none" stroke="#555" stroke-width="3"/><circle cx="38" cy="56" r="2.5"/><circle cx="62" cy="56" r="2.5"/><path d="M40 74q10 6 20 0" stroke="#a33" stroke-width="4" fill="none"/></svg>`,
+bot:`<svg viewBox="0 0 100 100"><rect x="18" y="26" width="64" height="58" rx="10" fill="#9aa4b8"/><path d="M50 26V12" stroke="#9aa4b8" stroke-width="4"/><circle cx="50" cy="10" r="5" fill="#ff2a3d"/><rect x="30" y="44" width="14" height="10" fill="#0ff"/><rect x="56" y="44" width="14" height="10" fill="#0ff"/><rect x="34" y="66" width="32" height="6" fill="#333"/></svg>`};
+const CHARS=[{id:'levy',name:'Levy'},{id:'coach',name:'Coach'},{id:'granny',name:'Granny'},{id:'bot',name:'Beep Bot'}];
+let alive=CHARS.map(c=>c.id),opp='coach';
+const G={P:'♟',N:'♞',B:'♝',R:'♜',Q:'♛',K:'♚'},VAL={P:1,N:3,B:3,R:5,Q:9,K:0};
+let B,turn,pick,moves,last,over,busy;
+const $=s=>document.querySelector(s);
+
+function renderChars(){
+ $('#chars').innerHTML=alive.map(id=>{const c=CHARS.find(x=>x.id==id);return `<button class="card${id==opp?' sel':''}" data-id="${id}">${FACES[id]}${c.name}</button>`}).join('');
+}
+$('#chars').addEventListener('click',e=>{
+ const card=e.target.closest('.card');if(!card||busy)return;const id=card.dataset.id;if(id==opp)return;
+ if(opp=='levy'){
+  busy=true;const src=document.querySelector('.card[data-id=levy]');
+  laser(src,card);scream();
+  setTimeout(()=>{card.classList.add('boom')},250);
+  setTimeout(()=>{alive=alive.filter(x=>x!=id);busy=false;renderChars();setStatus(`Levy lasered ${CHARS.find(x=>x.id==id).name}. You are stuck with Levy.`)},850);
+  return;
+ }
+ opp=id;renderChars();newGame();
+});
+
+function laser(a,b){
+ const r1=a.getBoundingClientRect(),r2=b.getBoundingClientRect();
+ const x1=r1.left+r1.width/2,y1=r1.top+r1.height*.38,x2=r2.left+r2.width/2,y2=r2.top+r2.height/2;
+ const el=document.createElement('div');el.className='laser';
+ el.style.left=x1+'px';el.style.top=(y1-4)+'px';el.style.width=Math.hypot(x2-x1,y2-y1)+'px';
+ el.style.transform=`rotate(${Math.atan2(y2-y1,x2-x1)}rad)`;
+ document.body.appendChild(el);setTimeout(()=>el.remove(),600);
+}
+let ac;
+function scream(){
+ try{
+  ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+  const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain(),o2=ac.createOscillator(),g2=ac.createGain();
+  o.type='sawtooth';o.frequency.setValueAtTime(500,t);o.frequency.linearRampToValueAtTime(950,t+.3);o.frequency.linearRampToValueAtTime(380,t+1.3);
+  o2.frequency.value=9;g2.gain.value=60;o2.connect(g2).connect(o.frequency);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.3,t+.05);g.gain.exponentialRampToValueAtTime(.0001,t+1.4);
+  o.connect(g).connect(ac.destination);o.start(t);o2.start(t);o.stop(t+1.5);o2.stop(t+1.5);
+ }catch(e){}
+ try{const u=new SpeechSynthesisUtterance('AAAAAAAAAAHHHHHHH!');u.pitch=2;u.rate=.8;speechSynthesis.speak(u)}catch(e){}
+}
+
+function newGame(){
+ const back='RNBQKBNR';B=[];
+ for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+  let p=null;if(r==0)p='b'+back[c];else if(r==1)p='bP';else if(r==6)p='wP';else if(r==7)p='w'+back[c];B.push(p)}
+ turn='w';pick=null;moves=[];last=[];over=false;
+ setStatus(`You (white) vs ${CHARS.find(x=>x.id==opp).name}. Your move.`);draw();
+}
+function setStatus(t){$('#status').textContent=t}
+function draw(){
+ $('#board').innerHTML=B.map((p,i)=>{const r=i>>3,c=i&7;const cls=['sq',(r+c)%2?'d':'l',i==pick?'pick':'',moves.some(m=>m.to==i)?'mv':'',last.includes(i)?'last':''].join(' ');
+  return `<div class="${cls}" data-i="${i}">${p?`<span class="${p[0]}">${G[p[1]]}</span>`:''}</div>`}).join('');
+}
+function pseudo(b,i){
+ const p=b[i],col=p[0],t=p[1],r=i>>3,c=i&7,out=[];
+ const add=(rr,cc)=>{if(rr<0||rr>7||cc<0||cc>7)return false;const j=rr*8+cc,q=b[j];if(q&&q[0]==col)return false;out.push(j);return !q};
+ if(t=='P'){const d=col=='w'?-1:1,start=col=='w'?6:1,f=(r+d)*8+c;
+  if(r+d>=0&&r+d<8&&!b[f]){out.push(f);if(r==start&&!b[f+8*d])out.push(f+8*d)}
+  for(const dc of[-1,1]){const cc=c+dc,rr=r+d;if(cc>=0&&cc<8&&rr>=0&&rr<8){const j=rr*8+cc;if(b[j]&&b[j][0]!=col)out.push(j)}}}
+ else if(t=='N')for(const[a,bb]of[[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]])add(r+a,c+bb);
+ else if(t=='K')for(let a=-1;a<2;a++)for(let bb=-1;bb<2;bb++)if(a||bb)add(r+a,c+bb);
+ else{const dirs=t=='R'?[[1,0],[-1,0],[0,1],[0,-1]]:t=='B'?[[1,1],[1,-1],[-1,1],[-1,-1]]:[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  for(const[a,bb]of dirs){let k=1;while(add(r+a*k,c+bb*k))k++}}
+ return out;
+}
+function inCheck(b,col){
+ const k=b.indexOf(col+'K');if(k<0)return true;
+ return b.some((p,i)=>p&&p[0]!=col&&pseudo(b,i).includes(k));
+}
+function apply(b,f,t){const n=b.slice();n[t]=n[f];n[f]=null;if(n[t][1]=='P'&&(t<8||t>55))n[t]=n[t][0]+'Q';return n}
+function legal(b,col){
+ const out=[];b.forEach((p,i)=>{if(p&&p[0]==col)for(const t of pseudo(b,i))if(!inCheck(apply(b,i,t),col))out.push({from:i,to:t})});return out;
+}
+function material(b){return b.reduce((s,p)=>p?s+(p[0]=='w'?1:-1)*VAL[p[1]]:s,0)}
+
+$('#board').addEventListener('click',e=>{
+ const sq=e.target.closest('.sq');if(!sq||turn!='w'||over||busy)return;const i=+sq.dataset.i;
+ const m=moves.find(m=>m.to==i);
+ if(m){doMove(m);return}
+ if(B[i]&&B[i][0]=='w'){pick=i;moves=legal(B,'w').filter(m=>m.from==i)}else{pick=null;moves=[]}
+ draw();
+});
+function doMove(m){
+ B=apply(B,m.from,m.to);last=[m.from,m.to];pick=null;moves=[];turn=turn=='w'?'b':'w';draw();
+ if(checkEnd())return;
+ if(turn=='b'){
+  if(opp=='coach'&&material(B)>=3&&B.includes('wR')){levyRage();return}
+  setStatus('Thinking…');setTimeout(aiMove,450);
+ }else setStatus(inCheck(B,'w')?'Check! Your move.':'Your move.');
+}
+function checkEnd(){
+ if(legal(B,turn).length)return false;over=true;
+ const mate=inCheck(B,turn);
+ setStatus(mate?(turn=='b'?'Checkmate. You win!':`Checkmate. ${CHARS.find(x=>x.id==opp).name} wins.`):'Stalemate.');return true;
+}
+function levyRage(){
+ busy=true;setStatus('You are winning against Coach… uh oh.');
+ $('#popin').innerHTML=FACES.levy+'<b>AAAAAAAH!</b>';$('#popup').classList.add('on');scream();
+ const src=$('#popin svg'),rooks=B.map((p,i)=>p=='wR'?i:-1).filter(i=>i>=0);
+ rooks.forEach((i,k)=>setTimeout(()=>{
+  const sq=document.querySelector(`.sq[data-i="${i}"]`);laser(src,sq);sq.classList.add('zap');
+  setTimeout(()=>{B[i]=null;draw()},350);
+ },500+k*500));
+ setTimeout(()=>{
+  $('#popup').classList.remove('on');busy=false;
+  setStatus(`Levy lasered ${rooks.length} rook${rooks.length>1?'s':''}. Coach to move.`);
+  if(!checkEnd())setTimeout(aiMove,500);
+ },900+rooks.length*500);
+}
+function aiMove(){
+ const ms=legal(B,'b');if(!ms.length)return;
+ const strength={levy:1,coach:.8,granny:.4,bot:0}[opp];
+ let best=null,bs=-1e9;
+ for(const m of ms){
+  const n=apply(B,m.from,m.to);let s=-material(n);
+  const reply=legal(n,'w');if(!reply.length&&inCheck(n,'w'))s+=1000;
+  let worst=0;for(const r of reply){const q=n[r.to];if(q&&q[0]=='b')worst=Math.max(worst,VAL[q[1]]||100)}
+  s=s-worst*strength+Math.random()*(1.5-strength)*3;
+  if(s>bs){bs=s;best=m}
+ }
+ doMove(best);
+}
+$('#newg').addEventListener('click',()=>{if(!busy)newGame()});
+renderChars();newGame();
+}
+</script>
+</body></html>
