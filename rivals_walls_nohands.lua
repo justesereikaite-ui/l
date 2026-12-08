@@ -124,12 +124,22 @@ local function playKill()
 	return killSound.IsLoaded and "ok" or "loading..."
 end
 
+-- One sound per kill even if several detectors fire for the same kill.
+local lastKill = 0
+local function onKill(source)
+	local now = os.clock()
+	if now - lastKill < 0.4 then return end
+	lastKill = now
+	playKill()
+	print("[ah] kill (" .. source .. ")")
+end
+
 local KILL_NAMES = { kills = true, kos = true, ko = true, eliminations = true, elims = true, kill = true }
 local function watchKillValue(v)
 	if not (v:IsA("IntValue") or v:IsA("NumberValue")) or not KILL_NAMES[v.Name:lower()] then return end
 	local last = v.Value
 	return v.Changed:Connect(function(new)
-		if new > last and enabled then playKill() end
+		if new > last and enabled then onKill("counter") end
 		last = new
 	end)
 end
@@ -139,7 +149,7 @@ local function watchKillAttrs(inst)
 	return inst.AttributeChanged:Connect(function(k)
 		if not KILL_NAMES[k:lower()] then return end
 		local new = inst:GetAttribute(k)
-		if type(new) == "number" and type(last[k]) == "number" and new > last[k] and enabled then playKill() end
+		if type(new) == "number" and type(last[k]) == "number" and new > last[k] and enabled then onKill("attribute") end
 		last[k] = new
 	end)
 end
@@ -355,6 +365,50 @@ local function hookKillValues(root)
 	end))
 end
 hookKillValues(LocalPlayer)
+
+-- Death detector (works without knowing RIVALS' kill counter): an enemy dies while
+-- you fired in the last 1.5 s and they were near the middle of your screen.
+-- Also accepts a Roblox "creator" tag pointing at you, if the game uses one.
+local lastShot = -10
+table.insert(conns, UserInputService.InputBegan:Connect(function(input, gp)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then lastShot = os.clock() end
+	if input.UserInputType == Enum.UserInputType.Touch then lastShot = os.clock() end -- mobile fire button
+end))
+
+local function nearCrosshair(pos)
+	local cam = workspace.CurrentCamera
+	local sp, onScreen = cam:WorldToViewportPoint(pos)
+	if not onScreen or sp.Z <= 0 then return false end
+	local vs = cam.ViewportSize
+	return math.abs(sp.X - vs.X / 2) < vs.X * 0.3 and math.abs(sp.Y - vs.Y / 2) < vs.Y * 0.35
+end
+
+local function watchCharacter(plr, char)
+	local hum = char:WaitForChild("Humanoid", 10)
+	if not hum then return end
+	local fired = false
+	local function check()
+		if fired or hum.Health > 0 or not enabled then return end
+		fired = true
+		local tag = hum:FindFirstChild("creator")
+		if tag and tag:IsA("ObjectValue") and tag.Value == LocalPlayer then onKill("creator tag"); return end
+		local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
+		local me = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		if root and me and me.Health > 0 and os.clock() - lastShot < 1.5 and nearCrosshair(root.Position) then
+			onKill("death near crosshair")
+		end
+	end
+	table.insert(conns, hum.HealthChanged:Connect(check))
+	table.insert(conns, hum.Died:Connect(check))
+end
+
+local function watchPlayer(plr)
+	if plr == LocalPlayer then return end
+	if plr.Character then task.spawn(watchCharacter, plr, plr.Character) end
+	table.insert(conns, plr.CharacterAdded:Connect(function(c) watchCharacter(plr, c) end))
+end
+for _, plr in ipairs(Players:GetPlayers()) do watchPlayer(plr) end
+table.insert(conns, Players.PlayerAdded:Connect(watchPlayer))
 
 -- Drag with mouse or touch; a press that barely moves counts as a click.
 local dragging, dragStart, startPos, moved
