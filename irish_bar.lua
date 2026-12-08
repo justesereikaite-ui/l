@@ -1420,8 +1420,10 @@ local VOID_RADIUS = 88888888      -- circle radius in studs (x/z plane)
 local voidCircleTime = 0.0001     -- seconds per full circle (sway slider, shown in ms)
 
 local features = { void = false, orbit = false }
--- with void and orbit both on they take turns: one frame in the void, the next frame on the enemy
-local orbitTurn = false
+-- with void and orbit both on: orbit works out its spot each frame, void puts you in the void
+-- after physics (that is the position that gets sent out), and on the next render step you are
+-- put back on the orbit spot, so locally you keep orbiting the enemy while void keeps running
+local orbitGoal: CFrame? = nil
 local voidConnection: RBXScriptConnection? = nil
 local voidReturn: CFrame? = nil
 local savedDestroyHeight: number? = nil
@@ -1484,12 +1486,6 @@ local function startVoid()
 			return
 		end
 		elapsed += dt
-		if features.orbit then
-			orbitTurn = not orbitTurn
-			if orbitTurn then
-				return
-			end
-		end
 		local climbed = math.floor(elapsed / voidStepTime) * VOID_STEP
 		local angle = (elapsed / voidCircleTime) % 1 * math.pi * 2
 		local target = VOID_START + Vector3.new(
@@ -1722,15 +1718,21 @@ local function stopOrbit()
 		orbitConnection = nil
 	end
 	orbitTarget = nil
+	orbitGoal = nil
 end
 
 local function startOrbit()
 	stopOrbit()
 	local elapsed = 0
-	orbitConnection = RunService.Heartbeat:Connect(function(dt: number)
-		if features.void and not orbitTurn then
-			return
+	table.insert(connections, RunService.RenderStepped:Connect(function()
+		local goal = orbitGoal
+		local me = getRootPart()
+		if features.orbit and features.void and goal and me then
+			me.AssemblyLinearVelocity = Vector3.zero
+			me.CFrame = goal
 		end
+	end))
+	orbitConnection = RunService.Heartbeat:Connect(function(dt: number)
 		local me = getRootPart()
 		if not me then
 			return
@@ -1752,16 +1754,21 @@ local function startOrbit()
 		local radius = method.aroundRadius or ORBIT_SWAY_RADIUS
 		local goal = anchor.Position + Vector3.new(math.cos(angle) * radius, 0, math.sin(angle) * radius)
 
-		local delta = goal - me.Position
+		local from = if features.void and orbitGoal then orbitGoal.Position else me.Position
+		local delta = goal - from
 		local distance = delta.Magnitude
 		local maxStep = method.followSpeed * dt
-		local position = if distance <= maxStep or distance == 0 then goal else me.Position + delta.Unit * maxStep
+		local position = if distance <= maxStep or distance == 0 then goal else from + delta.Unit * maxStep
 		if position.X ~= position.X or position.Y ~= position.Y or position.Z ~= position.Z then
 			return
 		end
-		me.AssemblyLinearVelocity = Vector3.zero
 		local look = Vector3.new(targetRoot.Position.X, position.Y, targetRoot.Position.Z)
-		me.CFrame = if (look - position).Magnitude > 0.01 then CFrame.lookAt(position, look) else CFrame.new(position)
+		local goal = if (look - position).Magnitude > 0.01 then CFrame.lookAt(position, look) else CFrame.new(position)
+		orbitGoal = goal
+		if not features.void then
+			me.AssemblyLinearVelocity = Vector3.zero
+			me.CFrame = goal
+		end
 	end)
 	table.insert(connections, orbitConnection :: RBXScriptConnection)
 end
