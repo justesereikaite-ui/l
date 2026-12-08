@@ -1466,12 +1466,13 @@ end
 
 -- ── glass square, bottom left of the screen ───────────────────────────
 
-local GLASS_SIZE = 72
+local GLASS_SIZE = 90
+local GLASS_HEIGHT = 110
 local glass = make("Frame", {
 	Name = "GlassSquare",
 	AnchorPoint = Vector2.new(0, 1),
-	Position = UDim2.new(0, 14, 1, -14),
-	Size = UDim2.fromOffset(GLASS_SIZE, GLASS_SIZE),
+	Position = UDim2.new(0, 14, 1, -90),
+	Size = UDim2.fromOffset(GLASS_SIZE, GLASS_HEIGHT),
 	BackgroundColor3 = Color3.fromRGB(8, 34, 18),
 	BackgroundTransparency = 0.45,
 	BorderSizePixel = 0,
