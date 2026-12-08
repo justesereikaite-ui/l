@@ -1,11 +1,15 @@
 -- RIVALS (Roblox) visual-only. One draggable "ah" button: every wall turns black with the picture
--- fitted to each face, and your arms vanish.
+-- fitted to each face, your arms vanish, the sky changes, and kills play a sound.
 -- Picture: CUSTOM_ASSET_ID if set, otherwise the spider image downloaded from GitHub.
 
 local CUSTOM_ASSET_ID = nil -- e.g. 1234567890 (decal or image id); nil = GitHub spider
-local IMAGE_URL  = "https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e835f8c1-4lc2b8/spider_black.png"
-local IMAGE_FILE = "spider_walls_black.png"
+local IMAGE_URL  = "https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e835f8c1-4lc2b8/spider_voxel.png"
+local IMAGE_FILE = "spider_walls_voxel.png"
 local WALL_COLOR = Color3.new(0, 0, 0)
+-- Your own files, copied into Delta's workspace folder (not downloaded):
+local SKY_FILE   = "sky.png"         -- used for all 6 sky faces
+local KILL_FILE  = "kill_sound.ogg"  -- played on each kill
+local KILL_VOLUME = 2
 local MIN_FACE   = 3 -- skip faces smaller than this many studs on either side
 
 local Players          = game:GetService("Players")
@@ -35,6 +39,71 @@ local function getImage()
 	local ok, asset = pcall(getcustomasset, IMAGE_FILE)
 	if ok and asset then return asset end
 	return nil, "getcustomasset failed"
+end
+
+local function localAsset(file)
+	if not (getcustomasset and isfile and isfile(file)) then return nil end
+	local ok, asset = pcall(getcustomasset, file)
+	return ok and asset or nil
+end
+
+-- ===== Sky =====
+local Lighting = game:GetService("Lighting")
+local savedSkies, mySky = {}, nil
+local function applySky()
+	local tex = localAsset(SKY_FILE)
+	if not tex then warn("[ah] sky: put " .. SKY_FILE .. " in Delta workspace"); return end
+	for _, c in ipairs(Lighting:GetChildren()) do
+		if c:IsA("Sky") and c ~= mySky then savedSkies[c] = true; c.Parent = nil end
+	end
+	if not mySky then
+		mySky = Instance.new("Sky")
+		mySky.Name = "AhSky"
+		for _, f in ipairs({ "Bk", "Dn", "Ft", "Lf", "Rt", "Up" }) do mySky["Skybox" .. f] = tex end
+		mySky.CelestialBodiesShown = false
+	end
+	mySky.Parent = Lighting
+end
+local function restoreSky()
+	if mySky then mySky.Parent = nil end
+	for sky in pairs(savedSkies) do sky.Parent = Lighting end
+	table.clear(savedSkies)
+end
+
+-- ===== Kill sound =====
+-- RIVALS' kill counter location is not known; these are the common Roblox places.
+-- Whichever exists and increases triggers the sound.
+local killSound
+local function playKill()
+	if not killSound then
+		local id = localAsset(KILL_FILE)
+		if not id then warn("[ah] kill sound: put " .. KILL_FILE .. " in Delta workspace"); return end
+		killSound = Instance.new("Sound")
+		killSound.SoundId, killSound.Volume = id, KILL_VOLUME
+		killSound.Parent = game:GetService("SoundService")
+	end
+	killSound.TimePosition = 0
+	killSound:Play()
+end
+
+local KILL_NAMES = { kills = true, kos = true, ko = true, eliminations = true, elims = true, kill = true }
+local function watchKillValue(v)
+	if not (v:IsA("IntValue") or v:IsA("NumberValue")) or not KILL_NAMES[v.Name:lower()] then return end
+	local last = v.Value
+	return v.Changed:Connect(function(new)
+		if new > last and enabled then playKill() end
+		last = new
+	end)
+end
+local function watchKillAttrs(inst)
+	local last = {}
+	for k, val in pairs(inst:GetAttributes()) do last[k] = val end
+	return inst.AttributeChanged:Connect(function(k)
+		if not KILL_NAMES[k:lower()] then return end
+		local new = inst:GetAttribute(k)
+		if type(new) == "number" and type(last[k]) == "number" and new > last[k] and enabled then playKill() end
+		last[k] = new
+	end)
 end
 
 local function isCharacterPart(part)
@@ -181,14 +250,26 @@ local function setEnabled(on)
 			image = img
 		end
 		enabled = true
+		applySky()
 		print(("[ah] textured %d wall faces"):format(scanWalls()))
 		btn.BackgroundColor3 = Color3.fromRGB(40, 160, 70)
 	else
 		enabled = false
-		restoreArms(); clearWalls()
+		restoreArms(); clearWalls(); restoreSky()
 		btn.BackgroundColor3 = Color3.fromRGB(170, 40, 40)
 	end
 end
+
+table.insert(conns, watchKillAttrs(LocalPlayer))
+local function hookKillValues(root)
+	for _, v in ipairs(root:GetDescendants()) do
+		local c = watchKillValue(v); if c then table.insert(conns, c) end
+	end
+	table.insert(conns, root.DescendantAdded:Connect(function(v)
+		local c = watchKillValue(v); if c then table.insert(conns, c) end
+	end))
+end
+hookKillValues(LocalPlayer)
 
 -- Drag with mouse or touch; a press that barely moves counts as a click.
 local dragging, dragStart, startPos, moved
@@ -217,7 +298,8 @@ end))
 getgenv().SpiderWallsStop = function()
 	alive = false
 	for _, c in ipairs(conns) do c:Disconnect() end
-	restoreArms(); clearWalls()
+	restoreArms(); clearWalls(); restoreSky()
+	if killSound then killSound:Destroy() end
 	if gui.Parent then gui:Destroy() end
 	getgenv().SpiderWallsStop = nil
 end
