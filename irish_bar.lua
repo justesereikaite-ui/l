@@ -1,4 +1,4 @@
--- irish.lol bar v9 — executor script (made for Delta).
+-- irish.lol bar v10 — executor script (made for Delta).
 -- Fixed at the top center. Tap the clover for a spin burst,
 -- tap the bar to open/close the menu, RightShift hides it on PC. Running the script again plays the old bar out.
 
@@ -1318,17 +1318,70 @@ local function addExpandableToggle(tab: string, name: string, default: boolean, 
 	}, outer)
 	local panelLayout = make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, panel)
 	make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingBottom = UDim.new(0, 8) }, panel)
-	make("Frame", {
+	-- divider that grows out from the center with a light running along it
+	local dividerSlot = make("Frame", {
 		Size = UDim2.new(1, 0, 0, 1),
-		BackgroundColor3 = C.edge,
-		BorderSizePixel = 0,
+		BackgroundTransparency = 1,
 		LayoutOrder = -1,
 		ZIndex = 13,
 	}, panel)
+	local divider = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = 13,
+	}, dividerSlot)
+	local dividerGradient = make("UIGradient", {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, C.edge),
+			ColorSequenceKeypoint.new(0.5, CHECK_GLOW),
+			ColorSequenceKeypoint.new(1, C.edge),
+		}),
+	}, divider)
+
+	-- recessed backdrop for the options, with a slow sweep of light
+	local well = make("Frame", {
+		Position = UDim2.fromOffset(6, HEADER + 6),
+		Size = UDim2.new(1, -12, 1, -(HEADER + 12)),
+		BackgroundColor3 = C.bg,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 12,
+	}, outer)
+	local wellStroke = make("UIStroke", { Color = C.edge, Thickness = 1, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, well)
+	local wellSweep = make("Frame", {
+		Size = UDim2.new(0, 40, 1, 0),
+		Position = UDim2.new(0, -40, 0, 0),
+		BackgroundColor3 = CHECK_GLOW,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 12,
+	}, well)
+	make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.5, 0.9),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}, wellSweep)
 
 	local expanded = false
 	local function openHeight(): number
-		return HEADER + math.max(30, panelLayout.AbsoluteContentSize.Y + 8)
+		return HEADER + math.max(80, panelLayout.AbsoluteContentSize.Y + 20)
+	end
+	local function playOpenFx(open: boolean)
+		tween(divider, if open then 0.45 else 0.2, { Size = UDim2.fromScale(if open then 1 else 0, 1) })
+		tween(well, 0.3, { BackgroundTransparency = if open then 0.3 else 1 }, Enum.EasingStyle.Quad)
+		tween(wellStroke, 0.3, { Transparency = if open then 0 else 1 }, Enum.EasingStyle.Quad)
+		if open then
+			dividerGradient.Offset = Vector2.new(-1, 0)
+			tween(dividerGradient, 0.8, { Offset = Vector2.new(1, 0) }, Enum.EasingStyle.Sine)
+			wellSweep.BackgroundTransparency = 0
+			wellSweep.Position = UDim2.new(0, -40, 0, 0)
+			tween(wellSweep, 0.7, { Position = UDim2.new(1, 40, 0, 0) }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+		end
 	end
 	local arrow = make("TextButton", {
 		AnchorPoint = Vector2.new(1, 0.5),
@@ -1344,7 +1397,8 @@ local function addExpandableToggle(tab: string, name: string, default: boolean, 
 	arrow.Activated:Connect(function()
 		expanded = not expanded
 		tween(arrow, 0.35, { Rotation = if expanded then 180 else 0, TextColor3 = if expanded then C.textHot else C.dim }, Enum.EasingStyle.Back)
-		tween(outer, 0.35, { Size = UDim2.fromOffset(CARD_WIDTH, if expanded then openHeight() else HEADER) })
+		tween(outer, 0.45, { Size = UDim2.fromOffset(CARD_WIDTH, if expanded then openHeight() else HEADER) }, Enum.EasingStyle.Back)
+		playOpenFx(expanded)
 	end)
 	panelLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
 		if expanded then
