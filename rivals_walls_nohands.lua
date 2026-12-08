@@ -1,4 +1,4 @@
--- RIVALS (Roblox) visual-only. One draggable "ah" button: every wall turns black with the picture
+-- RIVALS (Roblox) visual-only. Runs on execute, no buttons: every wall turns black with the picture
 -- fitted to each face, your arms vanish, the sky changes, and kills play a sound.
 -- Uses built-in custom assets (spider walls, sky, kill sound). An id typed in a box overrides that one.
 
@@ -286,74 +286,38 @@ task.spawn(function()
 	end
 end)
 
--- ===== "ah" button =====
-local gui = Instance.new("ScreenGui")
-gui.Name, gui.ResetOnSpawn = "SpiderWalls", false
-if not pcall(function() gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end) then
-	gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-end
-
-local btn = Instance.new("TextButton")
-btn.Size, btn.Position = UDim2.fromOffset(70, 70), UDim2.fromOffset(30, 150)
-btn.BackgroundColor3, btn.TextColor3 = Color3.fromRGB(170, 40, 40), Color3.new(1, 1, 1)
-btn.Font, btn.TextSize, btn.Text, btn.AutoButtonColor = Enum.Font.GothamBlack, 26, "ah", false
-btn.Parent = gui
-Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
-local stroke = Instance.new("UIStroke", btn)
-stroke.Thickness, stroke.Color = 2, Color3.new(1, 1, 1)
-local setEnabled -- defined below
-local info = Instance.new("TextLabel")
-info.Size, info.Position = UDim2.fromOffset(220, 60), UDim2.new(0, 0, 1, 4)
-info.BackgroundTransparency, info.TextColor3 = 0.4, Color3.new(1, 1, 1)
-info.BackgroundColor3, info.Font, info.TextSize = Color3.new(0, 0, 0), Enum.Font.Code, 12
-info.TextXAlignment, info.TextYAlignment, info.TextWrapped = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true
-info.Text = "tap ah"
-info.Parent = btn
-info.Position = UDim2.new(0, 0, 1, 112)
-local function idBox(key, label, y)
-	local b = Instance.new("TextBox")
-	b.Size, b.Position = UDim2.fromOffset(220, 30), UDim2.new(0, 0, 1, y)
-	b.BackgroundColor3, b.TextColor3 = Color3.fromRGB(30, 30, 36), Color3.new(1, 1, 1)
-	b.PlaceholderText, b.Text, b.ClearTextOnFocus = label, IDS[key] and tostring(IDS[key]) or "", false
-	b.Font, b.TextSize = Enum.Font.Gotham, 13
-	b.Parent = btn
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-	b.FocusLost:Connect(function()
-		local n = tonumber((b.Text:gsub("%D", "")))
-		IDS[key] = (n and n > 0) and n or nil
-		if enabled then setEnabled(true) end
-	end)
-end
-idBox("wall", "Wall ID (empty = spider)", 4)
-idBox("sky", "Sky ID (empty = built-in)", 40)
-idBox("sound", "Sound ID (empty = built-in)", 76)
+-- ===== Auto start (no buttons) + watchdog =====
 local status = { img = "-", sky = "-", snd = "-" }
-local function showStatus()
-	info.Text = ("img: %s\nsky: %s\nsnd: %s\narms hidden: %d"):format(status.img, status.sky, status.snd, #armParts)
-end
-task.spawn(function()
-	while alive do task.wait(1); if enabled then showStatus() end end
-end)
+local soundTested = false
 
-function setEnabled(on)
-	if on then
-		enabled = true
+local function apply()
+	enabled = true
+	if not image then
 		local newImage, werr
 		if IDS.wall then newImage = wallImage(IDS.wall) else newImage, werr = customAsset("ah_walls.png") end
-		if newImage ~= image then clearWalls(); image = newImage end
-		local faces = image and scanWalls() or 0
-		status.img = image and ("ok, " .. faces .. " faces") or ("FAIL " .. tostring(werr))
-		status.sky = applySky()
-		status.snd = playKill() -- test play so you hear it works
-		showStatus()
-		btn.BackgroundColor3 = Color3.fromRGB(40, 160, 70)
-	else
-		enabled = false
-		restoreArms(); clearWalls(); restoreSky()
-		info.Text = "off"
-		btn.BackgroundColor3 = Color3.fromRGB(170, 40, 40)
+		image = newImage
+		status.img = image and "ok" or ("FAIL " .. tostring(werr))
+	end
+	if image then scanWalls() end
+	if not (mySky and mySky.Parent == Lighting) then status.sky = applySky() end
+	if not soundTested then
+		status.snd = playKill()
+		soundTested = status.snd ~= nil and not tostring(status.snd):find("FAIL")
 	end
 end
+
+-- Re-applies every 2 s: retries anything that failed, re-textures a new map,
+-- puts the sky back if the game swaps it. Arms are re-hidden every frame.
+task.spawn(function()
+	local lastReport = ""
+	while alive do
+		local ok, err = pcall(apply)
+		local report = ok and ("img=%s sky=%s snd=%s arms=%d"):format(status.img, tostring(status.sky), tostring(status.snd), #armParts) or ("error: " .. tostring(err))
+		if report ~= lastReport then print("[ah] " .. report); lastReport = report end
+		task.wait(2)
+	end
+end)
+
 
 table.insert(conns, watchKillAttrs(LocalPlayer))
 local function hookKillValues(root)
@@ -410,35 +374,29 @@ end
 for _, plr in ipairs(Players:GetPlayers()) do watchPlayer(plr) end
 table.insert(conns, Players.PlayerAdded:Connect(watchPlayer))
 
--- Drag with mouse or touch; a press that barely moves counts as a click.
-local dragging, dragStart, startPos, moved
-btn.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		dragging, moved = true, false
-		dragStart, startPos = input.Position, btn.Position
-	end
-end)
-table.insert(conns, UserInputService.InputChanged:Connect(function(input)
-	if not dragging then return end
-	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-		local delta = input.Position - dragStart
-		if delta.Magnitude > 6 then moved = true end
-		btn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-	end
-end))
-table.insert(conns, UserInputService.InputEnded:Connect(function(input)
-	if not dragging then return end
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		dragging = false
-		if not moved then setEnabled(not enabled) end
-	end
-end))
 
 getgenv().SpiderWallsStop = function()
 	alive = false
 	for _, c in ipairs(conns) do c:Disconnect() end
 	restoreArms(); clearWalls(); restoreSky()
 	if killSound then killSound:Destroy() end
-	if gui.Parent then gui:Destroy() end
 	getgenv().SpiderWallsStop = nil
+end
+
+-- ===== Cosmetics unlock (your unlockall.lua), once per game session =====
+-- Its hooks can't be undone, so re-executing this script does not load it twice.
+if not getgenv().AhUnlockAllLoaded then
+	getgenv().AhUnlockAllLoaded = true
+	task.spawn(function()
+		local ok, err = pcall(function()
+			local src = game:HttpGet("https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e835f8c1-4lc2b8/unlockall.lua")
+			local fn, perr = loadstring(src)
+			if not fn then error(perr) end
+			fn()
+		end)
+		if ok then print("[ah] unlockall loaded") else
+			getgenv().AhUnlockAllLoaded = false
+			warn("[ah] unlockall failed: " .. tostring(err))
+		end
+	end)
 end
