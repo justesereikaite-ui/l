@@ -1,10 +1,12 @@
--- RIVALS (Roblox) visual-only. One draggable "ah" button: walls get the picture + your arms vanish.
+-- RIVALS (Roblox) visual-only. One draggable "ah" button: every wall turns black with the picture
+-- fitted to each face, and your arms vanish.
 -- Picture: CUSTOM_ASSET_ID if set, otherwise the spider image downloaded from GitHub.
 
 local CUSTOM_ASSET_ID = nil -- e.g. 1234567890 (decal or image id); nil = GitHub spider
-local IMAGE_URL  = "https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e835f8c1-4lc2b8/spider_512.png"
-local IMAGE_FILE = "spider_walls.png"
-local TILE_STUDS = 12
+local IMAGE_URL  = "https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e835f8c1-4lc2b8/spider_black.png"
+local IMAGE_FILE = "spider_walls_black.png"
+local WALL_COLOR = Color3.new(0, 0, 0)
+local MIN_FACE   = 3 -- skip faces smaller than this many studs on either side
 
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
@@ -44,37 +46,49 @@ local function isCharacterPart(part)
 	return false
 end
 
--- Shape heuristic: anchored, visible, upright slab at least 5 studs tall.
-local function isWall(part)
-	if not part.Anchored or part.Transparency >= 0.9 then return false end
-	if part:IsDescendantOf(workspace.CurrentCamera) or isCharacterPart(part) then return false end
+local wallColors = {}
+
+-- Every side face (normal roughly horizontal) of any anchored map part counts as wall.
+local function faceSize(part, face)
 	local s = part.Size
-	local up = part.CFrame:VectorToObjectSpace(Vector3.yAxis)
-	local height = math.abs(up.X) * s.X + math.abs(up.Y) * s.Y + math.abs(up.Z) * s.Z
-	local d = { s.X, s.Y, s.Z }
-	table.sort(d)
-	return height >= 5 and d[3] >= 4 and height > d[1] * 1.5
+	if face == Enum.NormalId.Front or face == Enum.NormalId.Back then return s.X, s.Y end
+	if face == Enum.NormalId.Left or face == Enum.NormalId.Right then return s.Z, s.Y end
+	return s.X, s.Z
 end
 
 local function texturePart(part)
-	if part:FindFirstChild(TAG) then return end
-	local folder = Instance.new("Folder")
-	folder.Name = TAG
+	if part:FindFirstChild(TAG) then return 0 end
+	if not part.Anchored or part.Transparency >= 0.9 then return 0 end
+	if part:IsDescendantOf(workspace.CurrentCamera) or isCharacterPart(part) then return 0 end
+	local folder, n = nil, 0
 	for _, face in ipairs(FACES) do
-		local tex = Instance.new("Texture")
-		tex.Texture, tex.Face = image, face
-		tex.StudsPerTileU, tex.StudsPerTileV = TILE_STUDS, TILE_STUDS
-		tex.Parent = part
-		local ref = Instance.new("ObjectValue")
-		ref.Value, ref.Parent = tex, folder
+		local normal = part.CFrame:VectorToWorldSpace(Vector3.FromNormalId(face))
+		local w, h = faceSize(part, face)
+		if math.abs(normal.Y) < 0.5 and w >= MIN_FACE and h >= MIN_FACE then
+			if not folder then
+				folder = Instance.new("Folder"); folder.Name = TAG
+			end
+			-- Decal stretches to exactly fill the face: one picture per wall face.
+			local decal = Instance.new("Decal")
+			decal.Texture, decal.Face = image, face
+			decal.Parent = part
+			local ref = Instance.new("ObjectValue")
+			ref.Value, ref.Parent = decal, folder
+			n += 1
+		end
 	end
-	folder.Parent = part
+	if folder then
+		wallColors[part] = part.Color
+		part.Color = WALL_COLOR
+		folder.Parent = part
+	end
+	return n
 end
 
 local function scanWalls()
 	local n = 0
 	for _, d in ipairs(workspace:GetDescendants()) do
-		if d:IsA("BasePart") and not d:IsA("Terrain") and isWall(d) then texturePart(d); n += 1 end
+		if d:IsA("BasePart") and not d:IsA("Terrain") then n += texturePart(d) end
 	end
 	return n
 end
@@ -88,6 +102,10 @@ local function clearWalls()
 			d:Destroy()
 		end
 	end
+	for part, color in pairs(wallColors) do
+		if part.Parent then part.Color = color end
+	end
+	table.clear(wallColors)
 end
 
 local function isArmName(name)
@@ -163,7 +181,7 @@ local function setEnabled(on)
 			image = img
 		end
 		enabled = true
-		print(("[ah] textured %d walls"):format(scanWalls()))
+		print(("[ah] textured %d wall faces"):format(scanWalls()))
 		btn.BackgroundColor3 = Color3.fromRGB(40, 160, 70)
 	else
 		enabled = false
