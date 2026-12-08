@@ -1540,6 +1540,79 @@ task.spawn(function()
 end)
 local _ = glassRim
 
+-- live position (studs) and speed (studs per second) of your character
+local coordList = make("Frame", {
+	Position = UDim2.fromOffset(10, 6),
+	Size = UDim2.new(1, -20, 1, -12),
+	BackgroundTransparency = 1,
+	ZIndex = 8,
+}, glass)
+make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center }, coordList)
+
+local function coordLine(order: number, axis: string, axisColor: Color3): TextLabel
+	local line = make("Frame", {
+		Size = UDim2.new(1, 0, 0, 16),
+		BackgroundTransparency = 1,
+		LayoutOrder = order,
+		ZIndex = 8,
+	}, coordList)
+	make("TextLabel", {
+		Size = UDim2.new(0, 44, 1, 0),
+		BackgroundTransparency = 1,
+		Font = STAT_FONT,
+		TextSize = STAT_SIZE,
+		Text = axis,
+		TextColor3 = axisColor,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 8,
+	}, line)
+	return make("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.new(1, -44, 1, 0),
+		BackgroundTransparency = 1,
+		Font = STAT_FONT,
+		TextSize = STAT_SIZE,
+		Text = "--",
+		TextColor3 = Color3.fromRGB(200, 255, 220),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		ZIndex = 8,
+	}, line)
+end
+
+local coordX = coordLine(1, "x", Color3.fromRGB(235, 90, 90))
+local coordY = coordLine(2, "y", Color3.fromRGB(90, 220, 120))
+local coordZ = coordLine(3, "z", Color3.fromRGB(90, 150, 255))
+local coordSpeed = coordLine(4, "speed", C.dim)
+
+local function setIfChanged(label: TextLabel, text: string)
+	if label.Text ~= text then
+		label.Text = text
+	end
+end
+
+local function updateCoords()
+	local character = Players.LocalPlayer.Character
+	local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+	if not rootPart or not rootPart:IsA("BasePart") then
+		setIfChanged(coordX, "--")
+		setIfChanged(coordY, "--")
+		setIfChanged(coordZ, "--")
+		setIfChanged(coordSpeed, "--")
+		return
+	end
+	local p = rootPart.Position
+	local v = rootPart.AssemblyLinearVelocity
+	if p.X ~= p.X or p.Y ~= p.Y or p.Z ~= p.Z then
+		return
+	end
+	setIfChanged(coordX, string.format("%.1f", p.X))
+	setIfChanged(coordY, string.format("%.1f", p.Y))
+	setIfChanged(coordZ, string.format("%.1f", p.Z))
+	local speed = Vector3.new(v.X, 0, v.Z).Magnitude
+	setIfChanged(coordSpeed, if speed == speed then string.format("%.1f st/s", speed) else "--")
+end
+
 -- ── per frame ──────────────────────────────────────────────────────────
 
 local frames, sampleClock = 0, 0
@@ -1659,6 +1732,8 @@ table.insert(connections, RunService.RenderStepped:Connect(function(dt: number)
 		mote.frame.Position = UDim2.fromOffset(mote.x, mote.y)
 		mote.frame.BackgroundTransparency = 0.45 + 0.55 * (mote.age / mote.life)
 	end
+
+	updateCoords()
 
 	-- fps / ping sampling
 	frames += 1
