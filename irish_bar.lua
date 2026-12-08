@@ -1409,9 +1409,70 @@ local function addExpandableToggle(tab: string, name: string, default: boolean, 
 end
 
 -- main tab
+-- void: teleports the character far out and keeps moving it every frame
+local VOID_START = Vector3.new(88888888, -27899000, -98768928)
+local VOID_STEP = 100000          -- added to x and y every VOID_STEP_TIME
+local VOID_STEP_TIME = 0.0005     -- 0.5 ms
+local VOID_RADIUS = 88888888      -- circle radius in studs (x/z plane)
+local VOID_CIRCLE_TIME = 0.0001   -- one full circle per 0.1 ms
+
 local features = { void = false }
+local voidConnection: RBXScriptConnection? = nil
+local voidReturn: CFrame? = nil
+
+local function getRootPart(): BasePart?
+	local character = Players.LocalPlayer.Character
+	local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+	if rootPart and rootPart:IsA("BasePart") then
+		return rootPart
+	end
+	return nil
+end
+
+local function stopVoid()
+	if voidConnection then
+		voidConnection:Disconnect()
+		voidConnection = nil
+	end
+	local rootPart = getRootPart()
+	if rootPart and voidReturn then
+		rootPart.AssemblyLinearVelocity = Vector3.zero
+		rootPart.CFrame = voidReturn
+	end
+	voidReturn = nil
+end
+
+local function startVoid()
+	stopVoid()
+	local rootPart = getRootPart()
+	voidReturn = if rootPart then rootPart.CFrame else nil
+	local elapsed = 0
+	voidConnection = RunService.Heartbeat:Connect(function(dt: number)
+		local part = getRootPart()
+		if not part then
+			return
+		end
+		elapsed += dt
+		local climbed = math.floor(elapsed / VOID_STEP_TIME) * VOID_STEP
+		local angle = (elapsed / VOID_CIRCLE_TIME) % 1 * math.pi * 2
+		local target = VOID_START + Vector3.new(
+			climbed + math.cos(angle) * VOID_RADIUS,
+			climbed,
+			math.sin(angle) * VOID_RADIUS
+		)
+		part.AssemblyLinearVelocity = Vector3.zero
+		part.CFrame = CFrame.new(target) * part.CFrame.Rotation
+	end)
+	table.insert(connections, voidConnection :: RBXScriptConnection)
+end
+
 local voidOptions = addExpandableToggle("main", "void", false, function(on)
-	features.void = on -- what "void" does in-game is not built yet
+	features.void = on
+	if on then
+		startVoid()
+	else
+		stopVoid()
+	end
 end)
 local _ = voidOptions -- customization controls for void get parented here
 
