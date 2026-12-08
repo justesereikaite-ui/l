@@ -1,17 +1,15 @@
 -- RIVALS (Roblox) visual-only. One draggable "ah" button: every wall turns black with the picture
 -- fitted to each face, your arms vanish, the sky changes, and kills play a sound.
--- Picture: CUSTOM_ASSET_ID if set, otherwise the spider image downloaded from GitHub.
+-- Everything uses Roblox asset ids typed into the boxes under the button (or set here).
 
-local CUSTOM_ASSET_ID = nil -- e.g. 1234567890 (decal or image id); nil = GitHub spider
-local IMAGE_URL  = "https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e835f8c1-4lc2b8/spider_voxel.png"
-local IMAGE_FILE = "spider_walls_voxel.png"
-local WALL_COLOR = Color3.new(0, 0, 0)
--- Files: taken from Delta's workspace folder if there, otherwise downloaded from GitHub.
-local WALL_FILE  = "walls.png"       -- wall picture (falls back to GitHub spider if missing)
-local SKY_FILE   = "sky.png"         -- used for all 6 sky faces
-local KILL_FILE  = "kill_sound.ogg"  -- played on each kill
+local IDS = {
+	wall  = nil, -- image or decal id for the walls
+	sky   = nil, -- image id for the sky (all 6 faces)
+	sound = nil, -- audio id for the kill sound
+}
+local WALL_COLOR  = Color3.new(0, 0, 0)
 local KILL_VOLUME = 2
-local MIN_FACE   = 3 -- skip faces smaller than this many studs on either side
+local MIN_FACE    = 3 -- skip faces smaller than this many studs on either side
 
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
@@ -27,62 +25,19 @@ local ARM_WORDS = { "arm", "hand", "glove", "sleeve", "finger", "wrist" }
 local enabled, image, alive = false, nil, true
 local hidden, conns = {}, {}
 
-local RAW = "https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e835f8c1-4lc2b8/"
-local URLS = { ["sky.png"] = RAW .. "assets/sky.png", ["kill_sound.ogg"] = RAW .. "assets/kill_sound.ogg" }
-
-local download -- defined below
--- File in Delta's workspace if valid, otherwise downloaded from GitHub (same as the spider).
-local function localAsset(file)
-	if not getcustomasset then return nil end
-	local data = isfile and isfile(file) and readfile and readfile(file)
-	if (not data or #data < 1000) and URLS[file] and writefile then
-		data = download(URLS[file])
-		if data then writefile(file, data) end
-	end
-	if not data or #data < 1000 then return nil end
-	local ok, asset = pcall(getcustomasset, file)
-	return ok and asset or nil
-end
-
-function download(url)
-	local ok, data = pcall(game.HttpGet, game, url)
-	if ok and type(data) == "string" and #data > 1000 then return data end
-	local req = request or http_request or (syn and syn.request)
-	if req then
-		local ok2, res = pcall(req, { Url = url, Method = "GET" })
-		if ok2 and res and type(res.Body) == "string" and #res.Body > 1000 then return res.Body end
-	end
-	return nil
-end
-
-local function getImage()
-	if CUSTOM_ASSET_ID then
-		return ("rbxthumb://type=Asset&id=%d&w=420&h=420"):format(CUSTOM_ASSET_ID)
-	end
-	if not getcustomasset then return nil, "no getcustomasset" end
-	-- Your own copy in Delta's workspace folder wins; GitHub is only the fallback.
-	local mine = localAsset(WALL_FILE)
-	if mine then return mine end
-	if not writefile then return nil, "no writefile" end
-	local cached = isfile and isfile(IMAGE_FILE) and readfile and readfile(IMAGE_FILE)
-	if not cached or #cached < 1000 or cached:sub(2, 4) ~= "PNG" then
-		local data = download(IMAGE_URL)
-		if not data then return nil, "download failed" end
-		if data:sub(2, 4) ~= "PNG" then return nil, "not a png" end
-		writefile(IMAGE_FILE, data)
-	end
-	local ok, asset = pcall(getcustomasset, IMAGE_FILE)
-	if ok and type(asset) == "string" and asset ~= "" then return asset end
-	return nil, "getcustomasset: " .. tostring(asset)
-end
+-- Decal ids and image ids both resolve through the thumbnail url (walls only;
+-- Sky faces need a real image id).
+local function wallImage(id) return ("rbxthumb://type=Asset&id=%d&w=420&h=420"):format(id) end
+local function assetUrl(id) return "rbxassetid://" .. tostring(id) end
 
 
 -- ===== Sky =====
 local Lighting = game:GetService("Lighting")
 local savedSkies, mySky = {}, nil
 local function applySky()
-	local tex = localAsset(SKY_FILE)
-	if not tex then return "FAIL no " .. SKY_FILE .. " in workspace" end
+	if not IDS.sky then return "no id" end
+	local tex = assetUrl(IDS.sky)
+	if mySky and mySky.SkyboxUp ~= tex then mySky:Destroy(); mySky = nil end
 	for _, c in ipairs(Lighting:GetChildren()) do
 		if c:IsA("Sky") and c ~= mySky then savedSkies[c] = true; c.Parent = nil end
 	end
@@ -106,16 +61,19 @@ end
 -- Whichever exists and increases triggers the sound.
 local killSound
 local function playKill()
+	if not IDS.sound then return "no id" end
+	if killSound and killSound.SoundId ~= assetUrl(IDS.sound) then killSound:Destroy(); killSound = nil end
 	if not killSound then
-		local id = localAsset(KILL_FILE)
-		if not id then return "FAIL no " .. KILL_FILE .. " in workspace" end
 		killSound = Instance.new("Sound")
-		killSound.SoundId, killSound.Volume = id, KILL_VOLUME
+		killSound.SoundId, killSound.Volume = assetUrl(IDS.sound), KILL_VOLUME
 		killSound.Parent = game:GetService("SoundService")
 	end
 	killSound.TimePosition = 0
 	killSound:Play()
-	return "ok (kill detection: counter guess)"
+	task.delay(1.5, function()
+		if killSound and not killSound.IsLoaded then warn("[ah] sound id did not load (private audio?)") end
+	end)
+	return killSound.IsLoaded and "ok" or "loading..."
 end
 
 local KILL_NAMES = { kills = true, kos = true, ko = true, eliminations = true, elims = true, kill = true }
@@ -285,6 +243,7 @@ btn.Parent = gui
 Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
 local stroke = Instance.new("UIStroke", btn)
 stroke.Thickness, stroke.Color = 2, Color3.new(1, 1, 1)
+local setEnabled -- defined below
 local info = Instance.new("TextLabel")
 info.Size, info.Position = UDim2.fromOffset(220, 60), UDim2.new(0, 0, 1, 4)
 info.BackgroundTransparency, info.TextColor3 = 0.4, Color3.new(1, 1, 1)
@@ -292,6 +251,24 @@ info.BackgroundColor3, info.Font, info.TextSize = Color3.new(0, 0, 0), Enum.Font
 info.TextXAlignment, info.TextYAlignment, info.TextWrapped = Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true
 info.Text = "tap ah"
 info.Parent = btn
+info.Position = UDim2.new(0, 0, 1, 112)
+local function idBox(key, label, y)
+	local b = Instance.new("TextBox")
+	b.Size, b.Position = UDim2.fromOffset(220, 30), UDim2.new(0, 0, 1, y)
+	b.BackgroundColor3, b.TextColor3 = Color3.fromRGB(30, 30, 36), Color3.new(1, 1, 1)
+	b.PlaceholderText, b.Text, b.ClearTextOnFocus = label, IDS[key] and tostring(IDS[key]) or "", false
+	b.Font, b.TextSize = Enum.Font.Gotham, 13
+	b.Parent = btn
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+	b.FocusLost:Connect(function()
+		local n = tonumber((b.Text:gsub("%D", "")))
+		IDS[key] = (n and n > 0) and n or nil
+		if enabled then setEnabled(true) end
+	end)
+end
+idBox("wall", "Wall image/decal ID", 4)
+idBox("sky", "Sky image ID", 40)
+idBox("sound", "Kill sound audio ID", 76)
 local status = { img = "-", sky = "-", snd = "-" }
 local function showStatus()
 	info.Text = ("img: %s\nsky: %s\nsnd: %s\narms hidden: %d"):format(status.img, status.sky, status.snd, #armParts)
@@ -300,16 +277,13 @@ task.spawn(function()
 	while alive do task.wait(1); if enabled then showStatus() end end
 end)
 
-local function setEnabled(on)
+function setEnabled(on)
 	if on then
 		enabled = true
-		if not image then
-			local img, err = getImage()
-			image = img
-			status.img = img and "ok" or ("FAIL " .. tostring(err))
-		end
+		local newImage = IDS.wall and wallImage(IDS.wall) or nil
+		if newImage ~= image then clearWalls(); image = newImage end
 		local faces = image and scanWalls() or 0
-		if image then status.img = "ok, " .. faces .. " faces" end
+		status.img = image and ("ok, " .. faces .. " faces") or "no id"
 		status.sky = applySky()
 		status.snd = playKill() -- test play so you hear it works
 		showStatus()
