@@ -7,6 +7,7 @@ local IMAGE_URL  = "https://raw.githubusercontent.com/justesereikaite-ui/l/ccr-e
 local IMAGE_FILE = "spider_walls_voxel.png"
 local WALL_COLOR = Color3.new(0, 0, 0)
 -- Your own files, copied into Delta's workspace folder (not downloaded):
+local WALL_FILE  = "walls.png"       -- wall picture (falls back to GitHub spider if missing)
 local SKY_FILE   = "sky.png"         -- used for all 6 sky faces
 local KILL_FILE  = "kill_sound.ogg"  -- played on each kill
 local KILL_VOLUME = 2
@@ -26,6 +27,12 @@ local ARM_WORDS = { "arm", "hand", "glove", "sleeve", "finger", "wrist" }
 local enabled, image, alive = false, nil, true
 local hidden, conns = {}, {}
 
+local function localAsset(file)
+	if not (getcustomasset and isfile and isfile(file)) then return nil end
+	local ok, asset = pcall(getcustomasset, file)
+	return ok and asset or nil
+end
+
 local function download(url)
 	local ok, data = pcall(game.HttpGet, game, url)
 	if ok and type(data) == "string" and #data > 1000 then return data end
@@ -42,6 +49,9 @@ local function getImage()
 		return ("rbxthumb://type=Asset&id=%d&w=420&h=420"):format(CUSTOM_ASSET_ID)
 	end
 	if not getcustomasset then return nil, "no getcustomasset" end
+	-- Your own copy in Delta's workspace folder wins; GitHub is only the fallback.
+	local mine = localAsset(WALL_FILE)
+	if mine then return mine end
 	if not writefile then return nil, "no writefile" end
 	local cached = isfile and isfile(IMAGE_FILE) and readfile and readfile(IMAGE_FILE)
 	if not cached or #cached < 1000 or cached:sub(2, 4) ~= "PNG" then
@@ -55,11 +65,6 @@ local function getImage()
 	return nil, "getcustomasset: " .. tostring(asset)
 end
 
-local function localAsset(file)
-	if not (getcustomasset and isfile and isfile(file)) then return nil end
-	local ok, asset = pcall(getcustomasset, file)
-	return ok and asset or nil
-end
 
 -- ===== Sky =====
 local Lighting = game:GetService("Lighting")
