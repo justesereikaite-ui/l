@@ -48,7 +48,7 @@ end)
 local function getAsset(url: string): string
 	local success, result = pcall(function()
 		if writefile and isfile and getcustomasset then
-			local fileName = "tex_" .. tostring(string.len(url) % 99999) .. "_" .. tostring(string.byte(url, 10) or 1) .. ".asset"
+			local fileName = "void_tex_v2.png"
 			if not isfile(fileName) then
 				local data = game:HttpGet(url)
 				if data and #data > 80 then
@@ -73,6 +73,7 @@ local IdMap: {[string]: string} = {}
 
 for _, rule in ipairs(Rules) do
 	local asset = getAsset(rule.url)
+	print("[void] asset ->", asset)
 	for _, id in ipairs(rule.ids) do
 		IdMap[tostring(id)] = asset
 	end
@@ -88,9 +89,10 @@ local function apply(obj: Instance)
 		if not success or type(value) ~= "string" then return end
 		local id = string.match(value, "%d+")
 		if id and IdMap[id] then
-			pcall(function()
+			local ok = pcall(function()
 				obj[property] = IdMap[id]
 			end)
+			print("[void] replace", obj:GetFullName(), property, ok and "OK" or "FAILED")
 		end
 	end
 
