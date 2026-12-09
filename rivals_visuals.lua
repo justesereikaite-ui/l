@@ -66,15 +66,39 @@ local function isCharacterPart(part)
     return model ~= nil and model:FindFirstChildOfClass("Humanoid") ~= nil
 end
 
+local WHITE = Color3.new(1, 1, 1)
+
+-- Rivals' own Texture/Decal objects: keep their face, tiling and offsets, swap only the image and tint.
+local function swapImage(obj)
+    if obj.Name == "RV_Tex" then return end
+    local part = obj.Parent
+    if not (part and part:IsA("BasePart")) or isCharacterPart(part) then return end
+    obj.Texture = WallAsset
+    obj.Color3 = WHITE
+    obj.Transparency = 0
+    part.Color = WHITE
+end
+
 local function texturePart(part)
     if not part:IsA("BasePart") or not part.Anchored or part.Transparency >= 0.9 then return end
-    local s = part.Size
-    if math.max(s.X, s.Y, s.Z) < CONFIG.WallMinSize then return end
     if isCharacterPart(part) or part:FindFirstChild("RV_Tex") then return end
 
+    local hasOwn = part:FindFirstChildWhichIsA("Decal") ~= nil -- Texture inherits Decal
+    if hasOwn then
+        for _, c in ipairs(part:GetChildren()) do
+            if c:IsA("Decal") then swapImage(c) end
+        end
+        return
+    end
+
+    local s = part.Size
+    if math.max(s.X, s.Y, s.Z) < CONFIG.WallMinSize then return end
+
+    part.Color = WHITE
     if part:IsA("MeshPart") then
         local sa = part:FindFirstChildOfClass("SurfaceAppearance")
         if sa then sa:Destroy() end
+        part.Material = Enum.Material.SmoothPlastic
         part.TextureID = WallAsset
         local tag = Instance.new("BoolValue"); tag.Name = "RV_Tex"; tag.Parent = part
         return
@@ -85,6 +109,7 @@ local function texturePart(part)
         local t = Instance.new("Texture")
         t.Name = "RV_Tex"
         t.Texture = WallAsset
+        t.Color3 = WHITE
         t.Face = face
         t.StudsPerTileU = CONFIG.TextureStuds
         t.StudsPerTileV = CONFIG.TextureStuds
@@ -94,7 +119,11 @@ end
 
 for _, d in ipairs(workspace:GetDescendants()) do texturePart(d) end
 workspace.DescendantAdded:Connect(function(d)
-    if d:IsA("BasePart") then task.defer(texturePart, d) end
+    if d:IsA("BasePart") then
+        task.defer(texturePart, d)
+    elseif d:IsA("Decal") then
+        task.defer(swapImage, d)
+    end
 end)
 
 -- Kill sound
