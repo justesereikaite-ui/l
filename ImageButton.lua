@@ -97,7 +97,7 @@ end)
 
 local Library
 local function buildMenu()
-	local LINORIA_URL = "https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/Library.lua"
+	local LINORIA_URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/10c7fe105872fa9ff7e2ead3f6acd35225842d15/lib/Linoria.lua"
 	local lok, Library = pcall(function()
 		return loadstring(game:HttpGet(LINORIA_URL))()
 	end)
@@ -124,7 +124,74 @@ local function buildMenu()
 	local CombatTab = Window:AddTab("Combat")
 	local MainTab = Window:AddTab("Main")
 	local SettingsTab = Window:AddTab("Settings")
-	HvHTab:AddLeftGroupbox("HvH"):AddLabel("Empty")
+	-- Void: hold the character far away, circling fast
+	local VOID_Y = -192827287
+	local VOID_RADIUS = 927373937377383737
+	local VOID_PERIOD = 0.2 -- seconds per full circle
+	local RunService = game:GetService("RunService")
+	local LocalPlayer = game:GetService("Players").LocalPlayer
+	local voidConn, voidReturn
+
+	local function rootPart()
+		local char = LocalPlayer.Character
+		return char and char:FindFirstChild("HumanoidRootPart")
+	end
+
+	local function stopVoid()
+		if voidConn then
+			voidConn:Disconnect()
+			voidConn = nil
+		end
+		local root = rootPart()
+		if root and voidReturn then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.CFrame = voidReturn
+		end
+		voidReturn = nil
+		workspace.FallenPartsDestroyHeight = getgenv().HairOldFPDH or workspace.FallenPartsDestroyHeight
+	end
+
+	local function startVoid()
+		local root = rootPart()
+		if not root then return false end
+		voidReturn = root.CFrame
+		getgenv().HairOldFPDH = getgenv().HairOldFPDH or workspace.FallenPartsDestroyHeight
+		pcall(function() workspace.FallenPartsDestroyHeight = 0 / 0 end)
+		local t0 = os.clock()
+		voidConn = RunService.Heartbeat:Connect(function()
+			local r = rootPart()
+			if not r then return end
+			local a = ((os.clock() - t0) / VOID_PERIOD) * math.pi * 2
+			r.AssemblyLinearVelocity = Vector3.zero
+			r.CFrame = CFrame.new(math.cos(a) * VOID_RADIUS, VOID_Y, math.sin(a) * VOID_RADIUS)
+		end)
+		return true
+	end
+
+	local HvHBox = HvHTab:AddLeftGroupbox("HvH")
+	HvHBox:AddToggle("HairVoid", {
+		Text = "Void",
+		Default = false,
+		Callback = function(on)
+			if on then
+				if not voidConn and not startVoid() then
+					warn("[HairButton] Void: no character")
+				end
+			else
+				stopVoid()
+			end
+		end,
+	})
+	Library:OnUnload(stopVoid)
+	LocalPlayer.CharacterAdded:Connect(function()
+		if voidConn then
+			voidConn:Disconnect()
+			voidConn = nil
+			voidReturn = nil
+			task.wait(0.5)
+			if getgenv().Toggles.HairVoid and getgenv().Toggles.HairVoid.Value then startVoid() end
+		end
+	end)
 	CombatTab:AddLeftGroupbox("Combat"):AddLabel("Empty")
 	MainTab:AddLeftGroupbox("Main"):AddLabel("Empty")
 
@@ -172,25 +239,6 @@ local function buildMenu()
 		if g then g:Destroy() end
 	end)
 
-	-- touch dragging (Linoria only drags with the mouse)
-	do
-		local UIS = game:GetService("UserInputService")
-		local holder = Window.Holder
-		local dragInput, startPos, startInput
-		holder.InputBegan:Connect(function(input)
-			if input.UserInputType ~= Enum.UserInputType.Touch then return end
-			if input.Position.Y - holder.AbsolutePosition.Y > 25 then return end
-			dragInput, startInput, startPos = input, input.Position, holder.Position
-		end)
-		UIS.InputChanged:Connect(function(input)
-			if input ~= dragInput then return end
-			local d = input.Position - startInput
-			holder.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-		end)
-		UIS.InputEnded:Connect(function(input)
-			if input == dragInput then dragInput = nil end
-		end)
-	end
 	return Library
 end
 
