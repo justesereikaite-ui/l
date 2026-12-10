@@ -893,6 +893,121 @@ local menuLine = make("Frame", {
 }, menu)
 local menuLineGradient = make("UIGradient", { Color = topLineGradient.Color }, menuLine)
 
+-- wipe that uncovers the menu top to bottom when it opens
+local menuWipe = make("Frame", {
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.fromScale(0, 1),
+	Size = UDim2.fromScale(1, 0),
+	BackgroundColor3 = C.bg,
+	BorderSizePixel = 0,
+	ZIndex = 40,
+}, menu)
+make("Frame", { -- bright edge riding on top of the wipe
+	Size = UDim2.new(1, 0, 0, 1),
+	BackgroundColor3 = C.lineHot,
+	BorderSizePixel = 0,
+	ZIndex = 41,
+}, menuWipe)
+
+;(function()
+	-- faint grid behind everything
+	local grid = make("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 2,
+	}, menu)
+	for x = 24, MENU_WIDTH, 24 do
+		make("Frame", {
+			Position = UDim2.fromOffset(x, 0),
+			Size = UDim2.new(0, 1, 1, 0),
+			BackgroundColor3 = C.edge,
+			BackgroundTransparency = 0.7,
+			BorderSizePixel = 0,
+			ZIndex = 2,
+		}, grid)
+	end
+	for y = 24, MENU_HEIGHT, 24 do
+		make("Frame", {
+			Position = UDim2.fromOffset(0, y),
+			Size = UDim2.new(1, 0, 0, 1),
+			BackgroundColor3 = C.edge,
+			BackgroundTransparency = 0.7,
+			BorderSizePixel = 0,
+			ZIndex = 2,
+		}, grid)
+	end
+	make("UIGradient", { -- grid fades out toward the bottom
+		Rotation = 90,
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.2),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}, grid)
+
+	-- green glow along the top edge
+	local topGlow = make("Frame", {
+		Size = UDim2.new(1, 0, 0, 40),
+		BackgroundColor3 = C.lineHot,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+	}, menu)
+	make("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.88, 1) }, topGlow)
+
+	-- light band sweeping across every few seconds
+	local band = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0, -120, 0.5, 0),
+		Size = UDim2.new(0, 90, 2, 0),
+		Rotation = 20,
+		BackgroundColor3 = C.lineHot,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	}, menu)
+	make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.5, 0.93),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}, band)
+	task.spawn(function()
+		while gui.Parent and not closing do
+			if menu.Visible then
+				band.Position = UDim2.new(0, -120, 0.5, 0)
+				tween(band, 1.6, { Position = UDim2.new(1, 120, 0.5, 0) }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+			end
+			task.wait(4)
+		end
+	end)
+
+	-- HUD corner brackets
+	for _, corner in ipairs({ Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0, 1), Vector2.new(1, 1) }) do
+		local holder = make("Frame", {
+			AnchorPoint = corner,
+			Position = UDim2.new(corner.X, if corner.X == 0 then 3 else -3, corner.Y, if corner.Y == 0 then 3 else -3),
+			Size = UDim2.fromOffset(12, 12),
+			BackgroundTransparency = 1,
+			ZIndex = 21,
+		}, menu)
+		make("Frame", {
+			AnchorPoint = Vector2.new(0, corner.Y),
+			Position = UDim2.fromScale(0, corner.Y),
+			Size = UDim2.new(1, 0, 0, 2),
+			BackgroundColor3 = C.lineHot,
+			BorderSizePixel = 0,
+			ZIndex = 21,
+		}, holder)
+		make("Frame", {
+			AnchorPoint = Vector2.new(corner.X, 0),
+			Position = UDim2.fromScale(corner.X, 0),
+			Size = UDim2.new(0, 2, 1, 0),
+			BackgroundColor3 = C.lineHot,
+			BorderSizePixel = 0,
+			ZIndex = 21,
+		}, holder)
+	end
+end)()
+
 -- search, always at the top
 local searchBox = make("TextBox", {
 	Position = UDim2.fromOffset(10, 10),
@@ -909,13 +1024,25 @@ local searchBox = make("TextBox", {
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 11,
 }, menu)
-make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, searchBox)
+make("UIPadding", { PaddingLeft = UDim.new(0, 22), PaddingRight = UDim.new(0, 8) }, searchBox)
+make("TextLabel", {
+	Position = UDim2.fromOffset(-14, 0),
+	Size = UDim2.new(0, 10, 1, 0),
+	BackgroundTransparency = 1,
+	Font = STAT_FONT,
+	TextSize = MENU_FONT_SIZE,
+	Text = ">",
+	TextColor3 = C.lineHot,
+	ZIndex = 12,
+}, searchBox)
 local searchStroke = make("UIStroke", { Color = C.edge, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, searchBox)
 searchBox.Focused:Connect(function()
 	tween(searchStroke, 0.2, { Color = C.lineHot })
+	tween(searchBox, 0.2, { BackgroundColor3 = C.bgTop })
 end)
 searchBox.FocusLost:Connect(function()
 	tween(searchStroke, 0.2, { Color = C.edge })
+	tween(searchBox, 0.2, { BackgroundColor3 = C.tile })
 end)
 
 -- tab row under the search
@@ -937,6 +1064,17 @@ local underline = make("Frame", {
 	BorderSizePixel = 0,
 	ZIndex = 12,
 }, menu)
+make("UIGradient", { -- glow rising off the underline
+	Rotation = 90,
+	Transparency = NumberSequence.new(0.6, 1),
+}, make("Frame", {
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.fromScale(0, 0),
+	Size = UDim2.new(1, 0, 0, 10),
+	BackgroundColor3 = C.lineHot,
+	BorderSizePixel = 0,
+	ZIndex = 11,
+}, underline))
 
 local list = make("ScrollingFrame", {
 	Position = UDim2.fromOffset(10, 76),
@@ -965,10 +1103,19 @@ local layoutCounter = 0
 
 local function refreshList()
 	local query = string.lower(searchBox.Text)
+	local shown = 0
 	for _, element in ipairs(elements) do
-		element.frame.Visible = if query == ""
+		local visible = if query == ""
 			then element.tab == currentTab
 			else element.searchable and string.find(string.lower(element.name), query, 1, true) ~= nil
+		element.frame.Visible = visible
+		if visible then
+			shown += 1
+			local pop = element.frame:FindFirstChild("PopScale") or make("UIScale", { Name = "PopScale" }, element.frame)
+			pop.Scale = 0.86
+			tween(pop, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+			local _ = shown
+		end
 	end
 	list.CanvasPosition = Vector2.zero
 end
@@ -984,11 +1131,15 @@ local function selectTab(name: string, animated: boolean)
 		local active = tabName == name
 		tween(entry.button, seconds, {
 			TextColor3 = if active then C.textHot else C.dim,
-			BackgroundColor3 = if active then C.tile else C.bg,
+			BackgroundColor3 = if active then C.edge else C.bg,
 		})
+		local stroke = entry.button:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			tween(stroke, seconds, { Color = if active then C.lineHot else C.edge })
+		end
 	end
 	local entry = tabButtons[name]
-	tween(underline, seconds, { Position = UDim2.fromOffset(10 + entry.x, 66), Size = UDim2.fromOffset(entry.width, 2) })
+	tween(underline, seconds, { Position = UDim2.fromOffset(10 + entry.x, 66), Size = UDim2.fromOffset(entry.width, 2) }, Enum.EasingStyle.Back)
 	if searchBox.Text ~= "" then
 		searchBox.Text = ""
 	end
@@ -1010,9 +1161,14 @@ for i, name in ipairs(TABS) do
 		LayoutOrder = i,
 		ZIndex = 12,
 	}, tabBar)
+	make("UIStroke", { Color = C.edge, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, button)
+	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 150)) }, button)
+	local press = make("UIScale", { Scale = 1 }, button)
 	tabButtons[name] = { button = button, x = tabX, width = width }
 	tabX += width + 4
 	button.Activated:Connect(function()
+		press.Scale = 0.88
+		tween(press, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
 		selectTab(name, true)
 	end)
 end
@@ -2516,9 +2672,12 @@ toggleMenu = function()
 	if menuOpen then
 		menu.Visible = true
 		menu.Position = menuClosedPos
-		menuScale.Scale = 0.92
-		tween(menu, 0.35, { Position = menuShownPos }, Enum.EasingStyle.Back)
-		tween(menuScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+		menuScale.Scale = 0.9
+		menuWipe.Size = UDim2.fromScale(1, 1)
+		tween(menu, 0.4, { Position = menuShownPos }, Enum.EasingStyle.Back)
+		tween(menuScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
+		tween(menuWipe, 0.5, { Size = UDim2.fromScale(1, 0) }, Enum.EasingStyle.Quart)
+		refreshList()
 	else
 		searchBox:ReleaseFocus()
 		tween(menu, 0.2, { Position = menuClosedPos }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
