@@ -2048,6 +2048,63 @@ addExpandableToggle("main", "evade", false, function(on)
 	end
 end, true)
 
+-- aa (main): sends you to the void and keeps moving you there
+-- y starts at -2098282629272928 and climbs +100,000,000 every 0.1 ms
+-- x sways left/right around 30000: -20000 / +20000, flipping every 0.1 ms
+-- z stays at -23837292920289
+local AA_START = Vector3.new(30000, -2098282629272928, -23837292920289)
+local AA_Y_STEP = 100000000
+local AA_X_SWAY = 20000
+local AA_STEP_TIME = 0.0001 -- 0.1 ms
+local aaConnection: RBXScriptConnection? = nil
+local aaReturn: CFrame? = nil
+
+local function stopAA()
+	if aaConnection then
+		aaConnection:Disconnect()
+		aaConnection = nil
+	end
+	local rootPart = getRootPart()
+	if rootPart and aaReturn then
+		rootPart.AssemblyLinearVelocity = Vector3.zero
+		rootPart.CFrame = aaReturn
+	end
+	aaReturn = nil
+	if not features.void then
+		restoreVoidKill()
+	end
+end
+
+local function startAA()
+	stopAA()
+	local rootPart = getRootPart()
+	aaReturn = if rootPart then rootPart.CFrame else nil
+	bypassVoidKill()
+	local elapsed = 0
+	aaConnection = RunService.Heartbeat:Connect(function(dt: number)
+		local part = getRootPart()
+		if not part then
+			return
+		end
+		elapsed += dt
+		local steps = math.floor(elapsed / AA_STEP_TIME)
+		local sway = if steps % 2 == 0 then -AA_X_SWAY else AA_X_SWAY
+		local target = AA_START + Vector3.new(sway, steps * AA_Y_STEP, 0)
+		part.AssemblyLinearVelocity = Vector3.zero
+		part.CFrame = CFrame.new(target) * part.CFrame.Rotation
+		voidPosition = target
+	end)
+	table.insert(connections, aaConnection :: RBXScriptConnection)
+end
+
+addExpandableToggle("main", "aa", false, function(on)
+	if on then
+		startAA()
+	else
+		stopAA()
+	end
+end, true)
+
 addExpandableToggle("main", "kick", false, function(on)
 	if kickConnection then
 		kickConnection:Disconnect()
