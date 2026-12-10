@@ -909,7 +909,7 @@ make("Frame", { -- bright edge riding on top of the wipe
 	ZIndex = 41,
 }, menuWipe)
 
-;(function()
+;(function() local ok, err = pcall(function() -- menu effects: an error here must not stop the script
 	-- faint grid behind everything
 	local grid = make("Frame", {
 		Size = UDim2.fromScale(1, 1),
@@ -980,6 +980,39 @@ make("Frame", { -- bright edge riding on top of the wipe
 		end
 	end)
 
+	-- clovers drifting up through the menu, spinning and fading
+	task.spawn(function()
+		while gui.Parent and not closing do
+			if menu.Visible then
+				local size = math.random(10, 20)
+				local floater = make("ImageLabel", {
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.new(math.random(), 0, 1, size),
+					Size = UDim2.fromOffset(size, size),
+					Rotation = math.random(0, 360),
+					BackgroundTransparency = 1,
+					Image = CLOVER_IMAGE,
+					ImageTransparency = 1,
+					ScaleType = Enum.ScaleType.Fit,
+					ZIndex = 3,
+				}, menu)
+				local rise = 3.5 + math.random() * 3
+				tween(floater, rise, {
+					Position = UDim2.new(floater.Position.X.Scale + (math.random() - 0.5) * 0.15, 0, 0, -size),
+					Rotation = floater.Rotation + math.random(-220, 220),
+				}, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+				tween(floater, rise * 0.3, { ImageTransparency = 0.55 }, Enum.EasingStyle.Quad)
+				task.delay(rise * 0.6, function()
+					tween(floater, rise * 0.4, { ImageTransparency = 1 }, Enum.EasingStyle.Quad)
+				end)
+				task.delay(rise + 0.1, function()
+					floater:Destroy()
+				end)
+			end
+			task.wait(0.35)
+		end
+	end)
+
 	-- HUD corner brackets
 	for _, corner in ipairs({ Vector2.new(0, 0), Vector2.new(1, 0), Vector2.new(0, 1), Vector2.new(1, 1) }) do
 		local holder = make("Frame", {
@@ -1006,7 +1039,7 @@ make("Frame", { -- bright edge riding on top of the wipe
 			ZIndex = 21,
 		}, holder)
 	end
-end)()
+end) if not ok then warn("[irish.lol] menu effects failed: " .. tostring(err)) end end)()
 
 -- search, always at the top
 local searchBox = make("TextBox", {
@@ -1166,6 +1199,18 @@ for i, name in ipairs(TABS) do
 	local press = make("UIScale", { Scale = 1 }, button)
 	tabButtons[name] = { button = button, x = tabX, width = width }
 	tabX += width + 4
+	button.MouseEnter:Connect(function()
+		if currentTab ~= name then
+			tween(button, 0.15, { TextColor3 = C.text, BackgroundColor3 = C.tile })
+		end
+		tween(press, 0.15, { Scale = 1.06 }, Enum.EasingStyle.Quad)
+	end)
+	button.MouseLeave:Connect(function()
+		if currentTab ~= name then
+			tween(button, 0.15, { TextColor3 = C.dim, BackgroundColor3 = C.bg })
+		end
+		tween(press, 0.15, { Scale = 1 }, Enum.EasingStyle.Quad)
+	end)
 	button.Activated:Connect(function()
 		press.Scale = 0.88
 		tween(press, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -1362,6 +1407,31 @@ local function addExpandableToggle(tab: string, name: string, default: boolean, 
 	local outerStroke = make("UIStroke", { Color = C.edge, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, outer)
 	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(170, 170, 170)) }, outer)
 	table.insert(elements, { frame = outer, name = name, tab = tab, searchable = true })
+
+	local hoverShine = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0, -30, 0, 0),
+		Size = UDim2.fromOffset(40, HEADER),
+		BackgroundColor3 = C.lineHot,
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
+		ZIndex = 13,
+	}, outer)
+	make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.5, 0.85),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}, hoverShine)
+	outer.MouseEnter:Connect(function()
+		hoverShine.Position = UDim2.new(0, -30, 0, 0)
+		tween(hoverShine, 0.45, { Position = UDim2.new(1, 30, 0, 0) }, Enum.EasingStyle.Quad)
+		tween(outer, 0.15, { BackgroundColor3 = C.edge })
+	end)
+	outer.MouseLeave:Connect(function()
+		tween(outer, 0.2, { BackgroundColor3 = C.tile })
+	end)
 
 	local accent = make("Frame", {
 		Size = UDim2.fromOffset(2, HEADER),
@@ -1575,7 +1645,7 @@ local orbitGoal: CFrame? = nil
 local voidPosition: Vector3? = nil -- where void last put you (shown on the glass panel)
 
 -- features live in their own function so the main chunk stays under Luau's 200-local limit
-;(function()
+;(function() local ok, err = pcall(function() -- features: an error here must not stop the script
 -- main tab
 -- void: teleports the character far out and keeps moving it every frame
 local VOID_START = Vector3.new(88888888, -27899000, -98768928)
@@ -2662,7 +2732,7 @@ end
 
 addExpandableToggle("visuals", "angel", false, setAngel, true)
 
-end)()
+end) if not ok then warn("[irish.lol] features failed: " .. tostring(err)) end end)()
 
 selectTab(TABS[1], false)
 
@@ -2717,7 +2787,7 @@ local function shedLeaves()
 end
 
 local updateCoords: () -> () = function() end
-;(function()
+;(function() local ok, err = pcall(function() -- glass panel: an error here must not stop the script
 -- ── glass square, bottom left of the screen ───────────────────────────
 
 local GLASS_SIZE = 180
@@ -2867,7 +2937,7 @@ updateCoords = function()
 	setIfChanged(coordSpeed, if speed == speed then string.format("%.1f st/s", speed) else "--")
 end
 
-end)()
+end) if not ok then warn("[irish.lol] glass panel failed: " .. tostring(err)) end end)()
 
 -- ── per frame ──────────────────────────────────────────────────────────
 
