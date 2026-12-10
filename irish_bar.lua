@@ -2108,6 +2108,73 @@ addExpandableToggle("main", "aa", false, function(on)
 	end
 end, true)
 
+-- follow (main): sits 100000000000000 studs straight behind the nearest enemy and follows them,
+-- moving toward that spot at 102839292829288993939393 studs/s; off puts you back
+local FOLLOW_BACK = 100000000000000
+local FOLLOW_SPEED = 102839292829288993939393
+local followConnection: RBXScriptConnection? = nil
+local followReturn: CFrame? = nil
+local followTarget: Player? = nil
+
+local function stopFollow()
+	if followConnection then
+		followConnection:Disconnect()
+		followConnection = nil
+	end
+	local rootPart = getRootPart()
+	if rootPart and followReturn then
+		rootPart.AssemblyLinearVelocity = Vector3.zero
+		rootPart.CFrame = followReturn
+	end
+	followReturn = nil
+	followTarget = nil
+end
+
+local function startFollow()
+	stopFollow()
+	local rootPart = getRootPart()
+	if not rootPart then
+		return
+	end
+	followReturn = rootPart.CFrame
+	followConnection = RunService.Heartbeat:Connect(function(dt: number)
+		local me = getRootPart()
+		local home = followReturn
+		if not me or not home then
+			return
+		end
+		local target = followTarget
+		local targetRoot = if target and isEnemy(target) then aliveRoot(target) else nil
+		if not targetRoot then
+			-- pick from where you started, not from the far-away follow spot
+			followTarget = pickTarget(home.Position)
+			targetRoot = if followTarget then aliveRoot(followTarget) else nil
+		end
+		if not targetRoot then
+			return
+		end
+		local goal = (targetRoot.CFrame * CFrame.new(0, 0, FOLLOW_BACK)).Position
+		local delta = goal - me.Position
+		local distance = delta.Magnitude
+		local maxStep = FOLLOW_SPEED * dt
+		local position = if distance <= maxStep or distance == 0 then goal else me.Position + delta.Unit * maxStep
+		if position.X ~= position.X or position.Y ~= position.Y or position.Z ~= position.Z then
+			return
+		end
+		me.AssemblyLinearVelocity = Vector3.zero
+		me.CFrame = CFrame.new(position) * me.CFrame.Rotation
+	end)
+	table.insert(connections, followConnection :: RBXScriptConnection)
+end
+
+addExpandableToggle("main", "follow", false, function(on)
+	if on then
+		startFollow()
+	else
+		stopFollow()
+	end
+end, true)
+
 addExpandableToggle("main", "kick", false, function(on)
 	if kickConnection then
 		kickConnection:Disconnect()
