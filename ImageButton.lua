@@ -95,6 +95,82 @@ button.MouseButton1Up:Connect(function()
 	tween(button, 0.15, { ImageColor3 = Color3.new(1, 1, 1) })
 end)
 
+-- position box (bottom-left)
+do
+	local box = Instance.new("Frame")
+	box.Name = "PositionBox"
+	box.AnchorPoint = Vector2.new(0, 1)
+	box.Position = UDim2.new(0, 10, 1, -10)
+	box.Size = UDim2.fromOffset(170, 74)
+	box.BackgroundColor3 = Color3.fromRGB(20, 10, 24)
+	box.BackgroundTransparency = 0.1
+	box.BorderSizePixel = 0
+	box.Parent = gui
+
+	local boxCorner = Instance.new("UICorner")
+	boxCorner.CornerRadius = UDim.new(0, 8)
+	boxCorner.Parent = box
+
+	local boxStroke = Instance.new("UIStroke")
+	boxStroke.Color = Color3.fromRGB(255, 117, 24)
+	boxStroke.Thickness = 1.5
+	boxStroke.Parent = box
+
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(150, 110, 170))
+	grad.Rotation = 90
+	grad.Parent = box
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.PaddingTop = UDim.new(0, 4)
+	pad.Parent = box
+
+	local list = Instance.new("UIListLayout")
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Parent = box
+
+	local colors = {
+		Color3.fromRGB(255, 140, 40),
+		Color3.fromRGB(170, 255, 60),
+		Color3.fromRGB(190, 110, 255),
+	}
+	local labels = {}
+	for i, axis in { "X", "Y", "Z" } do
+		local l = Instance.new("TextLabel")
+		l.BackgroundTransparency = 1
+		l.Size = UDim2.new(1, 0, 0, 22)
+		l.Font = Enum.Font.Code
+		l.TextSize = 15
+		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.TextColor3 = colors[i]
+		l.TextStrokeTransparency = 0.6
+		l.LayoutOrder = i
+		l.Text = axis .. ": -"
+		l.Parent = box
+		labels[axis] = l
+	end
+
+	local LocalPlayer = game:GetService("Players").LocalPlayer
+	local conn
+	conn = game:GetService("RunService").RenderStepped:Connect(function()
+		if not box.Parent or not gui.Parent then
+			conn:Disconnect()
+			return
+		end
+		local char = LocalPlayer.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if root then
+			local p = root.Position
+			labels.X.Text = ("X: %.1f"):format(p.X)
+			labels.Y.Text = ("Y: %.1f"):format(p.Y)
+			labels.Z.Text = ("Z: %.1f"):format(p.Z)
+		else
+			labels.X.Text, labels.Y.Text, labels.Z.Text = "X: -", "Y: -", "Z: -"
+		end
+	end)
+end
+
 local Library
 local function buildMenu()
 	local LINORIA_URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/10c7fe105872fa9ff7e2ead3f6acd35225842d15/lib/Linoria.lua"
