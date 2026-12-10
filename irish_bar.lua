@@ -1,3 +1,6 @@
+-- load guard: any error while the script starts is caught, printed to the console with the
+-- line number, and shown on screen, instead of the script silently not loading
+local __irishOk, __irishErr = xpcall(function()
 -- irish.lol bar v11 — executor script (made for Delta).
 -- Fixed at the top center. Tap the clover for a spin burst,
 -- tap the bar to open/close the menu, RightShift hides it on PC. Running the script again plays the old bar out.
@@ -3296,3 +3299,37 @@ Connection = RunService.PreRender:Connect(function(dt)
     Watermark.TextColor3 = CurrentColor
 end)
 end)
+
+end, debug.traceback)
+
+if not __irishOk then
+	warn("[irish.lol] failed to load:\n" .. tostring(__irishErr))
+	pcall(function()
+		local errorGui = Instance.new("ScreenGui")
+		errorGui.Name = "irish_lol_error"
+		errorGui.ResetOnSpawn = false
+		errorGui.DisplayOrder = 1000000
+		local label = Instance.new("TextLabel")
+		label.AnchorPoint = Vector2.new(0.5, 0)
+		label.Position = UDim2.new(0.5, 0, 0, 10)
+		label.Size = UDim2.new(0.9, 0, 0, 120)
+		label.BackgroundColor3 = Color3.fromRGB(20, 0, 0)
+		label.BackgroundTransparency = 0.15
+		label.TextColor3 = Color3.fromRGB(255, 90, 90)
+		label.Font = Enum.Font.Code
+		label.TextSize = 12
+		label.TextWrapped = true
+		label.TextXAlignment = Enum.TextXAlignment.Left
+		label.TextYAlignment = Enum.TextYAlignment.Top
+		label.Text = "[irish.lol] failed to load (screenshot this):\n" .. tostring(__irishErr)
+		label.Parent = errorGui
+		local ok = pcall(function() errorGui.Parent = gethui() end)
+		if not ok then
+			ok = pcall(function() errorGui.Parent = game:GetService("CoreGui") end)
+		end
+		if not ok then
+			errorGui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+		end
+		task.delay(20, function() errorGui:Destroy() end)
+	end)
+end
