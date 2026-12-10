@@ -39,6 +39,9 @@ local clickSound = Instance.new("Sound")
 clickSound.SoundId = getasset(SOUND_FILE)
 clickSound.Volume = 1
 clickSound.Parent = button
+task.spawn(function()
+	pcall(game:GetService("ContentProvider").PreloadAsync, game:GetService("ContentProvider"), { clickSound })
+end)
 
 local corner = Instance.new("UICorner")
 corner.CornerRadius = UDim.new(0, 10)
@@ -69,6 +72,8 @@ button.MouseLeave:Connect(function()
 	tween(button, 0.12, { ImageColor3 = Color3.new(1, 1, 1) })
 end)
 button.MouseButton1Down:Connect(function()
+	clickSound.TimePosition = 0
+	clickSound:Play()
 	tween(scale, 0.08, { Scale = 0.9 })
 	tween(button, 0.08, { ImageColor3 = Color3.fromRGB(180, 180, 180) })
 end)
@@ -78,6 +83,5 @@ button.MouseButton1Up:Connect(function()
 end)
 
 button.MouseButton1Click:Connect(function()
-	clickSound.TimePosition = 0
-	clickSound:Play()
+	-- your action here
 end)
