@@ -12,7 +12,7 @@ local TweenService = cloneref(game:GetService("TweenService"))
 local CoreGui      = cloneref(game:GetService("CoreGui"))
 
 local CFG = {
-	Width = 460, Height = 38, TopOffset = 10,
+	Width = 580, Height = 38, TopOffset = 10,
 	ToggleKey = Enum.KeyCode.RightShift,
 	-- Decal 135944190617047 "four-leaf-clover-emoji" (transparent PNG)
 	CloverImage = "rbxthumb://type=Asset&id=135944190617047&w=150&h=150",
@@ -133,13 +133,13 @@ local clover = new("ImageLabel", {
 local TITLE_X = 44
 local titleShadow = new("TextLabel", {
 	Position = UDim2.fromOffset(TITLE_X + 1, 1), Size = UDim2.new(0, 160, 1, 0),
-	BackgroundTransparency = 1, Font = CFG.TitleFont, Text = "irish.lol", TextSize = 19,
+	BackgroundTransparency = 1, Font = CFG.TitleFont, Text = "", TextSize = 19,
 	TextColor3 = Color3.new(0, 0, 0), TextTransparency = 0.5,
 	TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 7,
 }, bar)
 local title = new("TextLabel", {
 	Position = UDim2.fromOffset(TITLE_X, 0), Size = UDim2.new(0, 160, 1, 0),
-	BackgroundTransparency = 1, Font = CFG.TitleFont, Text = "irish.lol", TextSize = 19,
+	BackgroundTransparency = 1, Font = CFG.TitleFont, Text = "", TextSize = 19,
 	TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 8,
 }, bar)
 local titleGrad = new("UIGradient", {
@@ -153,7 +153,7 @@ local titleGrad = new("UIGradient", {
 -- stats (right side): two pills
 local statsRow = new("Frame", {
 	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
-	Size = UDim2.fromOffset(200, 24), BackgroundTransparency = 1, ZIndex = 6,
+	Size = UDim2.fromOffset(290, 24), BackgroundTransparency = 1, ZIndex = 6,
 }, bar)
 new("UIListLayout", {
 	FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right,
@@ -185,6 +185,60 @@ local function pill(order, label)
 end
 local fpsValue, fpsDot = pill(1, "FPS")
 local pingValue, pingDot = pill(2, "PING")
+local timeValue, timeDot = pill(3, "TIME")
+timeDot.BackgroundColor3 = C.Accent
+
+local function grade(v, good, mid, lowerIsBetter)
+	if lowerIsBetter then return v <= good and C.Good or v <= mid and C.Mid or C.Bad end
+	return v >= good and C.Good or v >= mid and C.Mid or C.Bad
+end
+
+---------------------------------------------------------------- FPS graph (between title and stats)
+local GRAPH_BARS, GRAPH_X, GRAPH_W, GRAPH_H = 30, 170, 116, 20
+local graph = new("Frame", {
+	AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, GRAPH_X, 0.5, 0),
+	Size = UDim2.fromOffset(GRAPH_W, GRAPH_H), BackgroundColor3 = Color3.fromRGB(4, 16, 8),
+	BackgroundTransparency = 0.4, BorderSizePixel = 0, ZIndex = 5,
+}, bar)
+new("UIStroke", { Color = C.Border, Thickness = 1, Transparency = 0.5 }, graph)
+local graphBars, fpsHistory = {}, {}
+local barW = (GRAPH_W - 4) / GRAPH_BARS
+for i = 1, GRAPH_BARS do
+	fpsHistory[i] = 0
+	graphBars[i] = new("Frame", {
+		AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 2 + (i - 1) * barW, 1, -2),
+		Size = UDim2.fromOffset(math.max(1, barW - 1), 0), BackgroundColor3 = C.Good,
+		BorderSizePixel = 0, ZIndex = 6,
+	}, graph)
+end
+local function pushFps(fps)
+	table.remove(fpsHistory, 1)
+	fpsHistory[GRAPH_BARS] = fps
+	local top = 60
+	for _, v in ipairs(fpsHistory) do if v > top then top = v end end
+	for i, v in ipairs(fpsHistory) do
+		local b = graphBars[i]
+		TweenService:Create(b, TweenInfo.new(0.3), {
+			Size = UDim2.fromOffset(math.max(1, barW - 1), math.max(1, (v / top) * (GRAPH_H - 4))),
+			BackgroundColor3 = grade(v, 55, 30),
+		}):Play()
+	end
+end
+
+---------------------------------------------------------------- clover sparkles + click boost
+local sparkles = {}
+for i = 1, 10 do
+	sparkles[i] = { life = 0, img = new("ImageLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(8, 8),
+		BackgroundTransparency = 1, Image = CFG.CloverImage, ImageTransparency = 1, ZIndex = 6,
+	}, bar) }
+end
+local spinBoost = 0
+local cloverBtn = new("TextButton", {
+	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 24, 0.5, 0),
+	Size = UDim2.fromOffset(28, 28), BackgroundTransparency = 1, Text = "", ZIndex = 9,
+}, bar)
+conns[#conns + 1] = cloverBtn.MouseButton1Click:Connect(function() spinBoost = 1080 end)
 
 ---------------------------------------------------------------- data
 local function pingMs()
@@ -195,10 +249,6 @@ local function pingMs()
 	return nil
 end
 
-local function grade(v, good, mid, lowerIsBetter)
-	if lowerIsBetter then return v <= good and C.Good or v <= mid and C.Mid or C.Bad end
-	return v >= good and C.Good or v >= mid and C.Mid or C.Bad
-end
 
 local tweenFast = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local function setStat(label, dot, text, color)
@@ -238,6 +288,9 @@ end)
 
 ---------------------------------------------------------------- loop
 local t, frames, acc = 0, 0, 0
+local sessionStart = os.clock()
+local TITLE = "irish.lol"
+local nextSpark = 0
 conns[#conns + 1] = RunService.RenderStepped:Connect(function(dt)
 	if not gui.Parent then
 		for _, c in ipairs(conns) do c:Disconnect() end
@@ -253,7 +306,37 @@ conns[#conns + 1] = RunService.RenderStepped:Connect(function(dt)
 	if not shown and hiddenOffset < -(H + 35) then gui.Enabled = false end
 
 	-- clover spin + breathing glow
-	clover.Rotation = (clover.Rotation + CFG.SpinSpeed * dt) % 360
+	spinBoost = spinBoost * math.max(0, 1 - dt * 2.5)
+	clover.Rotation = (clover.Rotation + (CFG.SpinSpeed + spinBoost) * dt) % 360
+
+	-- typewriter intro, then a blinking cursor once
+	local shownChars = math.clamp(math.floor((t - 0.4) * 14), 0, #TITLE)
+	local cursor = (t < 2.2 and math.floor(t * 4) % 2 == 0) and "_" or ""
+	local txt = TITLE:sub(1, shownChars) .. cursor
+	title.Text, titleShadow.Text = txt, txt
+
+	-- sparkles drift up out of the clover
+	nextSpark -= dt
+	if nextSpark <= 0 then
+		nextSpark = spinBoost > 100 and 0.04 or 0.35
+		for _, sp in ipairs(sparkles) do
+			if sp.life <= 0 then
+				sp.life, sp.vx = 1, (math.random() - 0.5) * 30
+				sp.x, sp.y = 24, H / 2
+				break
+			end
+		end
+	end
+	for _, sp in ipairs(sparkles) do
+		if sp.life > 0 then
+			sp.life -= dt * 1.2
+			sp.x += sp.vx * dt
+			sp.y -= 22 * dt
+			sp.img.Position = UDim2.fromOffset(sp.x, sp.y)
+			sp.img.Rotation += 200 * dt
+			sp.img.ImageTransparency = 1 - math.max(0, sp.life) * 0.8
+		end
+	end
 	cloverGlow.Rotation = clover.Rotation
 	local breathe = (math.sin(t * 2.5) + 1) / 2
 	cloverGlow.Size = UDim2.fromOffset(30 + breathe * 8, 30 + breathe * 8)
@@ -286,6 +369,10 @@ conns[#conns + 1] = RunService.RenderStepped:Connect(function(dt)
 		else
 			setStat(pingValue, pingDot, "--", C.Mid)
 		end
+		pushFps(fps)
+		local secs = math.floor(os.clock() - sessionStart)
+		timeValue.Text = secs >= 3600 and string.format("%d:%02d:%02d", secs // 3600, secs // 60 % 60, secs % 60)
+			or string.format("%02d:%02d", secs // 60, secs % 60)
 		frames, acc = 0, 0
 	end
 end)
