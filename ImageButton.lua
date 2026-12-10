@@ -114,15 +114,19 @@ local function buildMenu()
 	Library:UpdateColorsUsingRegistry()
 
 	local Window = Library:CreateWindow({
-		Title = "Halloween",
+		Title = "antiware.win",
 		Center = true,
 		Size = UDim2.fromOffset(520, 540),
 		AutoShow = false,
 		MenuFadeTime = 0.15,
 	})
+	local HvHTab = Window:AddTab("HvH")
+	local CombatTab = Window:AddTab("Combat")
 	local MainTab = Window:AddTab("Main")
 	local SettingsTab = Window:AddTab("Settings")
-	MainTab:AddLeftGroupbox("Main"):AddLabel("Add features here")
+	HvHTab:AddLeftGroupbox("HvH"):AddLabel("Empty")
+	CombatTab:AddLeftGroupbox("Combat"):AddLabel("Empty")
+	MainTab:AddLeftGroupbox("Main"):AddLabel("Empty")
 
 	local THEMES = {
 		Halloween = { FontColor = Color3.fromRGB(255, 220, 180), MainColor = Color3.fromRGB(26, 16, 30), BackgroundColor = Color3.fromRGB(14, 8, 16), AccentColor = Color3.fromRGB(255, 117, 24), OutlineColor = Color3.fromRGB(70, 30, 80) },
