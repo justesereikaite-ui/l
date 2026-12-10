@@ -2050,11 +2050,11 @@ end, true)
 
 -- aa (main): sends you to the void and keeps moving you there
 -- y starts at -2098282629272928 and climbs +100,000,000 every 0.1 ms
--- x sways left/right around 30000: -20000 / +20000, flipping every 0.1 ms
+-- x sways left/right around 30000: -1008282927829278 / +1008282927829278, flipping every 0.1 ms
 -- z stays at -23837292920289
 local AA_START = Vector3.new(30000, -2098282629272928, -23837292920289)
 local AA_Y_STEP = 100000000
-local AA_X_SWAY = 20000
+local AA_X_SWAY = 1008282927829278
 local AA_STEP_TIME = 0.0001 -- 0.1 ms
 local aaConnection: RBXScriptConnection? = nil
 local aaReturn: CFrame? = nil
