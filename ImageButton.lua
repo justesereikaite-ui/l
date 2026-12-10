@@ -2,6 +2,8 @@
 -- Needs: game:HttpGet, writefile, getcustomasset (or getsynasset).
 local URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/admiring-turing-2jljxv/assets/button_image.png"
 local FILE = "hair_button.png"
+local SOUND_URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/admiring-turing-2jljxv/assets/click.mp3"
+local SOUND_FILE = "hair_button_click.mp3"
 
 local getasset = getcustomasset or getsynasset
 assert(writefile and getasset, "executor lacks writefile/getcustomasset")
@@ -9,6 +11,10 @@ assert(writefile and getasset, "executor lacks writefile/getcustomasset")
 local ok, data = pcall(game.HttpGet, game, URL)
 assert(ok and type(data) == "string" and data:sub(2, 4) == "PNG", "image download failed")
 writefile(FILE, data)
+
+local sok, sdata = pcall(game.HttpGet, game, SOUND_URL)
+assert(sok and type(sdata) == "string" and #sdata > 1000, "sound download failed")
+writefile(SOUND_FILE, sdata)
 
 local parent = (gethui and gethui()) or game:GetService("CoreGui")
 local old = parent:FindFirstChild("HairButtonGui")
@@ -28,6 +34,11 @@ button.Position = UDim2.new(0, 10, 0.5, 0)
 button.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 button.BorderSizePixel = 0
 button.Parent = gui
+
+local clickSound = Instance.new("Sound")
+clickSound.SoundId = getasset(SOUND_FILE)
+clickSound.Volume = 1
+clickSound.Parent = button
 
 local corner = Instance.new("UICorner")
 corner.CornerRadius = UDim.new(0, 10)
@@ -67,5 +78,6 @@ button.MouseButton1Up:Connect(function()
 end)
 
 button.MouseButton1Click:Connect(function()
-	print("Button clicked")
+	clickSound.TimePosition = 0
+	clickSound:Play()
 end)
