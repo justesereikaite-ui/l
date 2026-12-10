@@ -43,7 +43,7 @@ button.Image = imageId
 button.ScaleType = Enum.ScaleType.Crop
 button.Size = UDim2.fromOffset(64, 64)
 button.AnchorPoint = Vector2.new(1, 0.5)
-button.Position = UDim2.new(1, -10, 0.5, 0)
+button.Position = UDim2.new(1, -10, 0.3, 0)
 button.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 button.BorderSizePixel = 0
 button.Parent = gui
@@ -116,7 +116,7 @@ local function buildMenu()
 	local Window = Library:CreateWindow({
 		Title = "Halloween",
 		Center = true,
-		Size = UDim2.fromOffset(440, 460),
+		Size = UDim2.fromOffset(520, 540),
 		AutoShow = false,
 		MenuFadeTime = 0.15,
 	})
