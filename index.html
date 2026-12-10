@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antware</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+
+  .antware-btn {
+    position: fixed;
+    left: 24px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 252px;
+    height: 192px;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    background: url("antware.jpg") -60px -72px / 343px auto no-repeat;
+    mix-blend-mode: screen;               /* black of the image disappears */
+    filter: brightness(1);
+    transition: transform .15s ease, filter .2s ease;
+    animation: flicker 4s infinite;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .antware-btn:hover {
+    transform: translateY(-50%) scale(1.06);
+    filter: brightness(1.4) saturate(1.2);
+    animation: flicker 4s infinite, shake .35s infinite;
+  }
+  .antware-btn:active,
+  .antware-btn.pressed {
+    transform: translateY(-50%) scale(.9);
+    filter: brightness(2) hue-rotate(-15deg);
+  }
+  .antware-btn:focus-visible { outline: 1px dashed #4a5cff; outline-offset: 6px; }
+
+  @keyframes flicker {
+    0%, 92%, 100% { opacity: 1; }
+    93% { opacity: .55; } 94% { opacity: 1; } 96% { opacity: .7; }
+  }
+  @keyframes shake {
+    0%,100% { translate: 0 0; } 25% { translate: -1px 1px; }
+    50% { translate: 1px -1px; } 75% { translate: -1px -1px; }
+  }
+
+  .ripple {
+    position: fixed; pointer-events: none; border-radius: 50%;
+    border: 2px solid #4a5cff; box-shadow: 0 0 18px #4a5cff;
+    width: 10px; height: 10px; translate: -50% -50%;
+    animation: ripple .6s ease-out forwards;
+  }
+  @keyframes ripple { to { width: 320px; height: 320px; opacity: 0; } }
+</style>
+</head>
+<body>
+  <button class="antware-btn" id="antware" aria-label="Antware"></button>
+
+<script>
+  const btn = document.getElementById('antware');
+  btn.addEventListener('click', e => {
+    const r = document.createElement('span');
+    r.className = 'ripple';
+    const b = btn.getBoundingClientRect();
+    r.style.left = (e.clientX || b.left + b.width / 2) + 'px';
+    r.style.top  = (e.clientY || b.top + b.height / 2) + 'px';
+    document.body.appendChild(r);
+    r.addEventListener('animationend', () => r.remove());
+
+    btn.classList.add('pressed');
+    setTimeout(() => btn.classList.remove('pressed'), 150);
+    // your action here
+  });
+</script>
+</body>
+</html>
