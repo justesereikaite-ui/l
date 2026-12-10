@@ -39,17 +39,77 @@ Library:UpdateColorsUsingRegistry()
 local Window = Library:CreateWindow({
 	Title = "Halloween",
 	Center = true,
+	Size = UDim2.fromOffset(440, 460),
 	AutoShow = false,
 	MenuFadeTime = 0.15,
 })
 local MainTab = Window:AddTab("Main")
 local SettingsTab = Window:AddTab("Settings")
 MainTab:AddLeftGroupbox("Main"):AddLabel("Add features here")
-SettingsTab:AddLeftGroupbox("Menu"):AddButton("Unload", function()
+
+local THEMES = {
+	Halloween = { FontColor = Color3.fromRGB(255, 220, 180), MainColor = Color3.fromRGB(26, 16, 30), BackgroundColor = Color3.fromRGB(14, 8, 16), AccentColor = Color3.fromRGB(255, 117, 24), OutlineColor = Color3.fromRGB(70, 30, 80) },
+	Witch = { FontColor = Color3.fromRGB(230, 210, 255), MainColor = Color3.fromRGB(24, 14, 36), BackgroundColor = Color3.fromRGB(12, 6, 20), AccentColor = Color3.fromRGB(160, 60, 255), OutlineColor = Color3.fromRGB(60, 30, 90) },
+	Toxic = { FontColor = Color3.fromRGB(220, 255, 200), MainColor = Color3.fromRGB(16, 24, 14), BackgroundColor = Color3.fromRGB(8, 14, 8), AccentColor = Color3.fromRGB(140, 255, 40), OutlineColor = Color3.fromRGB(40, 70, 30) },
+	Blood = { FontColor = Color3.fromRGB(255, 210, 210), MainColor = Color3.fromRGB(30, 12, 12), BackgroundColor = Color3.fromRGB(16, 6, 6), AccentColor = Color3.fromRGB(200, 20, 30), OutlineColor = Color3.fromRGB(80, 25, 25) },
+	Pumpkin = { FontColor = Color3.fromRGB(255, 240, 210), MainColor = Color3.fromRGB(34, 22, 12), BackgroundColor = Color3.fromRGB(20, 12, 6), AccentColor = Color3.fromRGB(255, 160, 0), OutlineColor = Color3.fromRGB(90, 50, 20) },
+	Ghost = { FontColor = Color3.fromRGB(240, 240, 255), MainColor = Color3.fromRGB(30, 32, 40), BackgroundColor = Color3.fromRGB(18, 18, 24), AccentColor = Color3.fromRGB(150, 220, 255), OutlineColor = Color3.fromRGB(70, 75, 90) },
+}
+local SLOTS = { "AccentColor", "FontColor", "MainColor", "BackgroundColor", "OutlineColor" }
+
+local ThemeBox = SettingsTab:AddLeftGroupbox("Theme")
+local pickers = {}
+local function setColor(slot, color)
+	Library[slot] = color
+	Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor)
+	Library:UpdateColorsUsingRegistry()
+end
+ThemeBox:AddDropdown("HairTheme", {
+	Text = "Preset",
+	Values = { "Halloween", "Witch", "Toxic", "Blood", "Pumpkin", "Ghost" },
+	Default = 1,
+	Callback = function(name)
+		local t = THEMES[name]
+		if not t then return end
+		for _, slot in SLOTS do
+			setColor(slot, t[slot])
+			if pickers[slot] then pickers[slot]:SetValueRGB(t[slot]) end
+		end
+	end,
+})
+for _, slot in SLOTS do
+	pickers[slot] = ThemeBox:AddLabel((slot:gsub("Color", ""))):AddColorPicker("Hair" .. slot, {
+		Default = Library[slot],
+		Title = slot,
+		Callback = function(c) setColor(slot, c) end,
+	})
+end
+
+SettingsTab:AddRightGroupbox("Menu"):AddButton("Unload", function()
 	Library:Unload()
 	local g = parent:FindFirstChild("HairButtonGui")
 	if g then g:Destroy() end
 end)
+
+-- touch dragging (Linoria only drags with the mouse)
+do
+	local UIS = game:GetService("UserInputService")
+	local holder = Window.Holder
+	local dragInput, startPos, startInput
+	holder.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.Touch then return end
+		if input.Position.Y - holder.AbsolutePosition.Y > 25 then return end
+		dragInput, startInput, startPos = input, input.Position, holder.Position
+	end)
+	UIS.InputChanged:Connect(function(input)
+		if input ~= dragInput then return end
+		local d = input.Position - startInput
+		holder.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+	end)
+	UIS.InputEnded:Connect(function(input)
+		if input == dragInput then dragInput = nil end
+	end)
+end
 
 local old = parent:FindFirstChild("HairButtonGui")
 if old then old:Destroy() end
@@ -63,8 +123,8 @@ local button = Instance.new("ImageButton")
 button.Image = getasset(FILE)
 button.ScaleType = Enum.ScaleType.Crop
 button.Size = UDim2.fromOffset(64, 64)
-button.AnchorPoint = Vector2.new(0.5, 0)
-button.Position = UDim2.new(0.5, 0, 0, 10)
+button.AnchorPoint = Vector2.new(1, 0.5)
+button.Position = UDim2.new(1, -10, 0.5, 0)
 button.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 button.BorderSizePixel = 0
 button.Parent = gui
