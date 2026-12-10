@@ -1966,6 +1966,88 @@ addExpandableToggle("main", "translocate", false, function(on)
 	end
 end, true)
 
+-- evade (main): when a nearby enemy's head is pointed at you (aim check), drop underground
+-- until nobody aims at you, then come back up where you were
+local EVADE_ANGLE = math.rad(6)   -- how close to dead-on their aim must be
+local EVADE_DEPTH = 8             -- studs under your spot while dodging
+local EVADE_MIN_TIME = 0.2        -- stay down at least this long per dodge
+local evadeConnection: RBXScriptConnection? = nil
+local evadeHome: CFrame? = nil
+local evadeUntil = 0
+
+local function anyoneAimingAt(spot: Vector3): boolean
+	for _, player in ipairs(Players:GetPlayers()) do
+		if isEnemy(player) and aliveRoot(player) and player.Character then
+			local head = player.Character:FindFirstChild("Head")
+			if head and head:IsA("BasePart") then
+				local toMe = spot - head.Position
+				local distance = toMe.Magnitude
+				if distance > 0 and distance <= ORBIT_MAX_DISTANCE then
+					local cosine = head.CFrame.LookVector:Dot(toMe / distance)
+					if cosine >= math.cos(EVADE_ANGLE) then
+						return true
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+
+local function surface()
+	local home = evadeHome
+	local rootPart = getRootPart()
+	if home and rootPart then
+		rootPart.AssemblyLinearVelocity = Vector3.zero
+		rootPart.CFrame = home
+	end
+	evadeHome = nil
+end
+
+local function stopEvade()
+	if evadeConnection then
+		evadeConnection:Disconnect()
+		evadeConnection = nil
+	end
+	surface()
+end
+
+local function startEvade()
+	stopEvade()
+	evadeConnection = RunService.Heartbeat:Connect(function()
+		local me = getRootPart()
+		if not me then
+			evadeHome = nil
+			return
+		end
+		local now = os.clock()
+		local home = evadeHome
+		-- aim is checked against your real spot, not the underground one
+		if anyoneAimingAt(if home then home.Position else me.Position) then
+			evadeUntil = now + EVADE_MIN_TIME
+		end
+		if now < evadeUntil then
+			if not home then
+				home = me.CFrame
+				evadeHome = home
+			end
+			me.AssemblyLinearVelocity = Vector3.zero
+			me.CFrame = (home :: CFrame) - Vector3.new(0, EVADE_DEPTH, 0)
+		elseif home then
+			surface()
+		end
+	end)
+	table.insert(connections, evadeConnection :: RBXScriptConnection)
+end
+
+addExpandableToggle("main", "evade", false, function(on)
+	if on then
+		startEvade()
+	else
+		stopEvade()
+	end
+end, true)
+
 addExpandableToggle("main", "kick", false, function(on)
 	if kickConnection then
 		kickConnection:Disconnect()
