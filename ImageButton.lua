@@ -331,3 +331,13 @@ button.MouseButton1Click:Connect(function()
 		Library:Toggle()
 	end
 end)
+
+-- crosshair
+task.spawn(function()
+	local ok, err = pcall(function()
+		loadstring(game:HttpGet("https://raw.githubusercontent.com/justesereikaite-ui/l/82f775a42153aa1b72588b58a9a91f2cabd7939a/crosshair.lua"))()
+	end)
+	if not ok then
+		warn("[HairButton] crosshair failed: " .. tostring(err))
+	end
+end)
