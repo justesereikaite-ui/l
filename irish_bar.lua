@@ -1411,6 +1411,15 @@ local function addExpandableToggle(tab: string, name: string, default: boolean, 
 	return panel
 end
 
+local features = { void = false, orbit = false }
+-- with void and orbit both on: orbit works out its spot each frame, void puts you in the void
+-- after physics (that is the position that gets sent out), and on the next render step you are
+-- put back on the orbit spot, so locally you keep orbiting the enemy while void keeps running
+local orbitGoal: CFrame? = nil
+local voidPosition: Vector3? = nil -- where void last put you (shown on the glass panel)
+
+-- features live in their own function so the main chunk stays under Luau's 200-local limit
+;(function()
 -- main tab
 -- void: teleports the character far out and keeps moving it every frame
 local VOID_START = Vector3.new(88888888, -27899000, -98768928)
@@ -1419,12 +1428,6 @@ local voidStepTime = 0.0001       -- seconds per +VOID_STEP (tp speed slider, sh
 local VOID_RADIUS = 88888888      -- circle radius in studs (x/z plane)
 local voidCircleTime = 0.0001     -- seconds per full circle (sway slider, shown in ms)
 
-local features = { void = false, orbit = false }
--- with void and orbit both on: orbit works out its spot each frame, void puts you in the void
--- after physics (that is the position that gets sent out), and on the next render step you are
--- put back on the orbit spot, so locally you keep orbiting the enemy while void keeps running
-local orbitGoal: CFrame? = nil
-local voidPosition: Vector3? = nil -- where void last put you (shown on the glass panel)
 local voidConnection: RBXScriptConnection? = nil
 local voidReturn: CFrame? = nil
 local savedDestroyHeight: number? = nil
@@ -2436,6 +2439,8 @@ end
 
 addExpandableToggle("visuals", "angel", false, setAngel, true)
 
+end)()
+
 selectTab(TABS[1], false)
 
 toggleMenu = function()
@@ -2485,6 +2490,8 @@ local function shedLeaves()
 	end
 end
 
+local updateCoords: () -> () = function() end
+;(function()
 -- ── glass square, bottom left of the screen ───────────────────────────
 
 local GLASS_SIZE = 180
@@ -2612,7 +2619,7 @@ local function setIfChanged(label: TextLabel, text: string)
 	end
 end
 
-local function updateCoords()
+updateCoords = function()
 	local character = Players.LocalPlayer.Character
 	local rootPart = character and character:FindFirstChild("HumanoidRootPart")
 	if not rootPart or not rootPart:IsA("BasePart") then
@@ -2633,6 +2640,8 @@ local function updateCoords()
 	local speed = Vector3.new(v.X, 0, v.Z).Magnitude
 	setIfChanged(coordSpeed, if speed == speed then string.format("%.1f st/s", speed) else "--")
 end
+
+end)()
 
 -- ── per frame ──────────────────────────────────────────────────────────
 
