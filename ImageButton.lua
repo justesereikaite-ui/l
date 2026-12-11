@@ -342,21 +342,40 @@ do
 		local old
 		local ok = pcall(function()
 			old = hookmetamethod(game, "__namecall", newcc(function(self, ...)
+				-- ANTI-CRASH: check the method string FIRST. getnamecallmethod() is a
+				-- plain call, not a namecall, so it can't re-enter this hook. Any :IsA /
+				-- :FindFirstChild we do below is a namecall, but its method is not
+				-- "FireServer", so it returns here immediately — no recursion. The whole
+				-- body is also pcall-guarded so no error escapes the metamethod.
 				local st = getgenv().HairSA
-				if st and (st.enabled or st.log) and typeof(self) == "Instance" and self:IsA("RemoteEvent") then
-					local method = getmethod()
-					if method == "FireServer" then
-						local wantName = st.config.remoteName
-						if (not wantName) or self.Name == wantName then
-							local args = table.pack(...)
-							if st.log then pcall(logCall, self.Name, args) end
-							if st.enabled and (wantName or looksLikeShot(args)) then
-								local target = getTarget()
-								if target then
-									pcall(retarget, args, target)
-									return old(self, table.unpack(args, 1, args.n))
-								end
-							end
+				if not st or not (st.enabled or st.log) then
+					return old(self, ...)
+				end
+				local okm, method = pcall(getmethod)
+				if not okm or method ~= "FireServer" then
+					return old(self, ...)
+				end
+				local okRemote, isRemote = pcall(function()
+					return typeof(self) == "Instance" and self:IsA("RemoteEvent")
+				end)
+				if not okRemote or not isRemote then
+					return old(self, ...)
+				end
+				local wantName = st.config.remoteName
+				if wantName and self.Name ~= wantName then
+					return old(self, ...)
+				end
+				local args = table.pack(...)
+				if st.log then pcall(logCall, self.Name, args) end
+				if st.enabled then
+					local okShot, shoot = pcall(function()
+						return wantName ~= nil or looksLikeShot(args)
+					end)
+					if okShot and shoot then
+						local okT, target = pcall(getTarget)
+						if okT and target then
+							pcall(retarget, args, target)
+							return old(self, table.unpack(args, 1, args.n))
 						end
 					end
 				end
