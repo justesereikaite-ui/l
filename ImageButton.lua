@@ -171,6 +171,174 @@ do
 	end)
 end
 
+-- ============================================================
+-- Ragebot — picks the best enemy, void-spams to stay unhittable,
+-- and fires at the head through walls. No metamethod hook.
+--
+-- UNKNOWN GAME VALUE: the gun's fire remote and its argument
+-- layout are NOT measured. Everything else works now; the actual
+-- trigger pull is gated below. To enable firing:
+--   1. Press "List remotes" in the Ragebot box, read F9, find the
+--      gun's RemoteEvent/RemoteFunction path.
+--   2. Fill RAGE_CONFIG.firePath and RAGE_CONFIG.buildArgs.
+-- Until then the ragebot aims + void-spams but cannot shoot, and
+-- warns once in the console.
+-- ============================================================
+local RAGE_CONFIG = {
+	firePath = nil,   -- path to the fire remote under ReplicatedStorage, e.g. {"Remotes","FireGun"}
+	method = "FireServer", -- "FireServer" or "InvokeServer"
+	-- returns the arguments to send, aimed at the head. headPart is a BasePart,
+	-- originPos is your shot origin (Vector3). Shape this to your gun's remote.
+	buildArgs = nil,  -- function(headPart, originPos) return headPart, headPart.Position end
+}
+
+do
+	local Players = game:GetService("Players")
+	local RunService = game:GetService("RunService")
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+	local LocalPlayer = Players.LocalPlayer
+
+	local RB = getgenv().HairRB or {}
+	RB.enabled = RB.enabled or false
+	RB.method = RB.method or "Closest"  -- "Closest" | "Low HP"
+	RB.part = RB.part or "Head"
+	RB.attempts = RB.attempts or 1      -- ragebot_shoot_attempts
+	RB.fireRate = RB.fireRate or 15     -- shots/second cap (uncalibrated)
+	RB.voidSpam = RB.voidSpam or false  -- hide in the void while firing
+	RB.config = RAGE_CONFIG
+	RB.warned = false
+	getgenv().HairRB = RB
+
+	local function isEnemy(p)
+		if p == LocalPlayer then return false end
+		if LocalPlayer.Team and p.Team then return p.Team ~= LocalPlayer.Team end
+		return true
+	end
+
+	local function myRoot()
+		local char = LocalPlayer.Character
+		return char and char:FindFirstChild("HumanoidRootPart")
+	end
+
+	local function partOf(char, want)
+		if want == "Torso" then
+			return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
+		end
+		return char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+	end
+
+	-- best enemy by priority mode; through walls (no LOS)
+	local function getTarget()
+		local root = myRoot()
+		local fromPos = root and root.Position or Vector3.zero
+		local best, bestScore, bestPart
+		for _, p in Players:GetPlayers() do
+			if isEnemy(p) then
+				local char = p.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				local part = char and partOf(char, RB.part)
+				if hum and part and hum.Health > 0 then
+					local score = (RB.method == "Low HP") and hum.Health or (part.Position - fromPos).Magnitude
+					if score == score and (not bestScore or score < bestScore) then
+						best, bestScore, bestPart = p, score, part
+					end
+				end
+			end
+		end
+		if best then return { player = best, part = bestPart } end
+	end
+
+	local function resolveRemote()
+		local cfg = RB.config
+		if not cfg.firePath or not cfg.buildArgs then return nil end
+		local node = ReplicatedStorage
+		for _, name in ipairs(cfg.firePath) do
+			node = node and node:FindFirstChild(name)
+		end
+		return node
+	end
+
+	local lastFire = 0
+	local function tryFire(target)
+		local remote = resolveRemote()
+		if not remote then
+			if not RB.warned then
+				RB.warned = true
+				warn("[HairButton] ragebot: set RAGE_CONFIG.firePath and buildArgs to fire (use List remotes)")
+			end
+			return
+		end
+		local cd = 1 / math.max(RB.fireRate, 1)
+		if os.clock() - lastFire < cd then return end
+		lastFire = os.clock()
+		local root = myRoot()
+		local origin = root and root.Position or target.part.Position
+		for _ = 1, math.max(RB.attempts, 1) do
+			local okA, args = pcall(function() return table.pack(RB.config.buildArgs(target.part, origin)) end)
+			if okA and args then
+				pcall(function()
+					if RB.config.method == "InvokeServer" then
+						remote:InvokeServer(table.unpack(args, 1, args.n))
+					else
+						remote:FireServer(table.unpack(args, 1, args.n))
+					end
+				end)
+			end
+		end
+	end
+
+	-- void-spam hide: teleport body far away while the ragebot fires
+	local VOID_Y = -500000
+	local returnCF
+	local function hide()
+		local root = myRoot()
+		if not root then return end
+		if not returnCF then returnCF = root.CFrame end
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.CFrame = CFrame.new(0, VOID_Y, 0)
+	end
+	local function unhide()
+		local root = myRoot()
+		if root and returnCF then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.CFrame = returnCF
+		end
+		returnCF = nil
+	end
+
+	if not getgenv().HairRBBound then
+		local okBind = pcall(function()
+			RunService.Heartbeat:Connect(function()
+				local st = getgenv().HairRB
+				if not st or not st.enabled then
+					if returnCF then unhide() end
+					return
+				end
+				local okT, target = pcall(getTarget)
+				if not okT or not target then
+					if st.voidSpam and returnCF then unhide() end
+					return
+				end
+				pcall(tryFire, target)
+				if st.voidSpam then hide() elseif returnCF then unhide() end
+			end)
+		end)
+		if okBind then getgenv().HairRBBound = true end
+	end
+
+	-- no-hook helper: list every remote under ReplicatedStorage to find the gun
+	getgenv().HairListRemotes = function()
+		local n = 0
+		for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+			if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+				n += 1
+				print(("[REMOTE] %s  (%s)"):format(obj:GetFullName(), obj.ClassName))
+			end
+		end
+		print(("[REMOTE] %d remotes under ReplicatedStorage"):format(n))
+	end
+end
+
 local Library
 local function buildMenu()
 	local LINORIA_URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/10c7fe105872fa9ff7e2ead3f6acd35225842d15/lib/Linoria.lua"
@@ -507,6 +675,45 @@ local function buildMenu()
 			task.wait(1)
 		end
 	end)
+
+	local RageBox = CombatTab:AddLeftGroupbox("Ragebot")
+	RageBox:AddToggle("HairRage", {
+		Text = "Ragebot",
+		Default = false,
+		Callback = function(on) getgenv().HairRB.enabled = on end,
+	})
+	RageBox:AddDropdown("HairRageTarget", {
+		Text = "Priority",
+		Values = { "Closest", "Low HP" },
+		Default = 1,
+		Callback = function(v) getgenv().HairRB.method = v end,
+	})
+	RageBox:AddDropdown("HairRagePart", {
+		Text = "Hit part",
+		Values = { "Head", "Torso" },
+		Default = 1,
+		Callback = function(v) getgenv().HairRB.part = v end,
+	})
+	RageBox:AddSlider("HairRageAttempts", {
+		Text = "Shoot attempts",
+		Default = 1, Min = 1, Max = 10, Rounding = 0,
+		Callback = function(v) getgenv().HairRB.attempts = v end,
+	})
+	RageBox:AddSlider("HairRageRate", {
+		Text = "Fire rate (uncalibrated)",
+		Default = 15, Min = 1, Max = 60, Rounding = 0,
+		Callback = function(v) getgenv().HairRB.fireRate = v end,
+	})
+	RageBox:AddToggle("HairRageVoid", {
+		Text = "Void spam (hide while firing)",
+		Default = false,
+		Callback = function(on) getgenv().HairRB.voidSpam = on end,
+	})
+	RageBox:AddButton("List remotes", function()
+		if type(getgenv().HairListRemotes) == "function" then getgenv().HairListRemotes() end
+	end)
+	RageBox:AddLabel("Gun remote not measured.")
+	RageBox:AddLabel("Set RAGE_CONFIG to fire.")
 
 	local TPBox = CombatTab:AddRightGroupbox("TP")
 	TPBox:AddDropdown("HairTPMethod", {
