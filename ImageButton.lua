@@ -11,26 +11,29 @@ local SOUND_FILE = "hair_button_click.mp3"
 -- as an enemy (old behaviour). Use "Log teams" in the Combat tab to see which
 -- marker your build actually uses.
 local function hairTeamKey(p)
-	if typeof(p) ~= "Instance" or not p:IsA("Player") then return nil end
-	if p.Team then return "team:" .. p.Team.Name end
-	for _, name in { "Team", "team", "TeamName", "TeamId", "Side", "Squad" } do
-		local v = p:GetAttribute(name)
-		if v ~= nil then return "attr:" .. name .. "=" .. tostring(v) end
-	end
-	local char = p.Character
-	if char then
-		for _, name in { "Team", "team", "TeamName", "TeamId", "Side" } do
-			local v = char:GetAttribute(name)
-			if v ~= nil then return "char:" .. name .. "=" .. tostring(v) end
+	local ok, key = pcall(function()
+		if typeof(p) ~= "Instance" or not p:IsA("Player") then return nil end
+		if p.Team then return "team:" .. p.Team.Name end
+		for _, name in { "Team", "team", "TeamName", "TeamId", "Side", "Squad" } do
+			local v = p:GetAttribute(name)
+			if v ~= nil then return "attr:" .. name .. "=" .. tostring(v) end
 		end
-	end
-	if p.Neutral == false then return "color:" .. tostring(p.TeamColor) end
-	return nil
+		local char = p.Character
+		if char then
+			for _, name in { "Team", "team", "TeamName", "TeamId", "Side" } do
+				local v = char:GetAttribute(name)
+				if v ~= nil then return "char:" .. name .. "=" .. tostring(v) end
+			end
+		end
+		if p.Neutral == false then return "color:" .. tostring(p.TeamColor) end
+		return nil
+	end)
+	return ok and key or nil
 end
 
 local function hairIsEnemy(p)
 	local lp = game:GetService("Players").LocalPlayer
-	if p == lp then return false end
+	if not lp or p == lp then return false end
 	local mine, theirs = hairTeamKey(lp), hairTeamKey(p)
 	if mine and theirs then return mine ~= theirs end
 	return true
@@ -201,16 +204,18 @@ do
 			conn:Disconnect()
 			return
 		end
-		local char = LocalPlayer.Character
-		local root = char and char:FindFirstChild("HumanoidRootPart")
-		if root then
-			local p = root.Position
-			labels.X.Text = ("X: %.0f"):format(p.X)
-			labels.Y.Text = ("Y: %.0f"):format(p.Y)
-			labels.Z.Text = ("Z: %.0f"):format(p.Z)
-		else
-			labels.X.Text, labels.Y.Text, labels.Z.Text = "X: -", "Y: -", "Z: -"
-		end
+		pcall(function()
+			local char = LocalPlayer.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			if root then
+				local p = root.Position
+				labels.X.Text = ("X: %.0f"):format(p.X)
+				labels.Y.Text = ("Y: %.0f"):format(p.Y)
+				labels.Z.Text = ("Z: %.0f"):format(p.Z)
+			else
+				labels.X.Text, labels.Y.Text, labels.Z.Text = "X: -", "Y: -", "Z: -"
+			end
+		end)
 	end)
 end
 
@@ -350,18 +355,20 @@ do
 	if not getgenv().HairRBBound then
 		local okBind = pcall(function()
 			RunService.Heartbeat:Connect(function()
-				local st = getgenv().HairRB
-				if not st or not st.enabled then
-					if returnCF then unhide() end
-					return
-				end
-				local okT, target = pcall(getTarget)
-				if not okT or not target then
-					if st.voidSpam and returnCF then unhide() end
-					return
-				end
-				pcall(tryFire, target)
-				if st.voidSpam then hide() elseif returnCF then unhide() end
+				pcall(function()
+					local st = getgenv().HairRB
+					if not st or not st.enabled then
+						if returnCF then unhide() end
+						return
+					end
+					local okT, target = pcall(getTarget)
+					if not okT or not target then
+						if st.voidSpam and returnCF then unhide() end
+						return
+					end
+					pcall(tryFire, target)
+					if st.voidSpam then hide() elseif returnCF then unhide() end
+				end)
 			end)
 		end)
 		if okBind then getgenv().HairRBBound = true end
@@ -609,43 +616,46 @@ local function buildMenu()
 
 	local frame = 0
 	local driver = RunService.Heartbeat:Connect(function(dt)
-		local root = rootPart()
-		if not root then return end
-		frame += 1
+		-- never let a bad frame escape: one pcall around the whole body
+		pcall(function()
+			local root = rootPart()
+			if not root then return end
+			frame += 1
 
-		local results = {}
-		for _, id in MODE_ORDER do
-			if active[id] then
-				local cf, lay = MODES[id].step(states[id], dt, root)
-				if cf then table.insert(results, { cf = cf, lay = lay }) end
-			end
-		end
-
-		local pick = #results > 0 and results[frame % #results + 1] or nil
-		local cf = pick and pick.cf
-		local lay = pick and pick.lay or false
-
-		if aaOn then
-			local pos = cf and cf.Position or root.Position
-			if aaMethod == "Spin" then
-				spinYaw = (spinYaw + math.rad(AA_SPIN_SPEED) * dt) % (math.pi * 2)
-				cf = CFrame.new(pos) * CFrame.Angles(0, spinYaw, 0)
-			else -- Jitter: on belly, random direction; on the ground when there is ground below
-				if not pick then
-					rayParams.FilterDescendantsInstances = { LocalPlayer.Character }
-					local hit = workspace:Raycast(pos, Vector3.new(0, -10, 0), rayParams)
-					if hit then pos = hit.Position + Vector3.new(0, 0.6, 0) end
+			local results = {}
+			for _, id in MODE_ORDER do
+				if active[id] then
+					local okStep, cf, lay = pcall(MODES[id].step, states[id], dt, root)
+					if okStep and cf then table.insert(results, { cf = cf, lay = lay }) end
 				end
-				cf = CFrame.new(pos) * CFrame.Angles(0, math.rad(math.random(0, 359)), 0) * BELLY
-				lay = true
 			end
-		end
 
-		setLay(lay, aaOn and aaMethod == "Spin")
-		if cf then
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.CFrame = cf
-		end
+			local pick = #results > 0 and results[frame % #results + 1] or nil
+			local cf = pick and pick.cf
+			local lay = pick and pick.lay or false
+
+			if aaOn then
+				local pos = cf and cf.Position or root.Position
+				if aaMethod == "Spin" then
+					spinYaw = (spinYaw + math.rad(AA_SPIN_SPEED) * dt) % (math.pi * 2)
+					cf = CFrame.new(pos) * CFrame.Angles(0, spinYaw, 0)
+				else -- Jitter: on belly, random direction; on the ground when there is ground below
+					if not pick then
+						rayParams.FilterDescendantsInstances = { LocalPlayer.Character }
+						local hit = workspace:Raycast(pos, Vector3.new(0, -10, 0), rayParams)
+						if hit then pos = hit.Position + Vector3.new(0, 0.6, 0) end
+					end
+					cf = CFrame.new(pos) * CFrame.Angles(0, math.rad(math.random(0, 359)), 0) * BELLY
+					lay = true
+				end
+			end
+
+			setLay(lay, aaOn and aaMethod == "Spin")
+			if cf then
+				root.AssemblyLinearVelocity = Vector3.zero
+				root.CFrame = cf
+			end
+		end)
 	end)
 
 	local function setMode(id, on)
