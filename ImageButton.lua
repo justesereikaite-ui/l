@@ -5,6 +5,49 @@ local FILE = "hair_button.png"
 local SOUND_URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/admiring-turing-2jljxv/assets/click.mp3"
 local SOUND_FILE = "hair_button_click.mp3"
 
+-- ===== shared team check (used by TP, Orbit, Ragebot) =====
+-- Rivals' team marker is NOT measured. This tries every common marker in order
+-- and uses the first one both players have. If none is found, everyone counts
+-- as an enemy (old behaviour). Use "Log teams" in the Combat tab to see which
+-- marker your build actually uses.
+local function hairTeamKey(p)
+	if typeof(p) ~= "Instance" or not p:IsA("Player") then return nil end
+	if p.Team then return "team:" .. p.Team.Name end
+	for _, name in { "Team", "team", "TeamName", "TeamId", "Side", "Squad" } do
+		local v = p:GetAttribute(name)
+		if v ~= nil then return "attr:" .. name .. "=" .. tostring(v) end
+	end
+	local char = p.Character
+	if char then
+		for _, name in { "Team", "team", "TeamName", "TeamId", "Side" } do
+			local v = char:GetAttribute(name)
+			if v ~= nil then return "char:" .. name .. "=" .. tostring(v) end
+		end
+	end
+	if p.Neutral == false then return "color:" .. tostring(p.TeamColor) end
+	return nil
+end
+
+local function hairIsEnemy(p)
+	local lp = game:GetService("Players").LocalPlayer
+	if p == lp then return false end
+	local mine, theirs = hairTeamKey(lp), hairTeamKey(p)
+	if mine and theirs then return mine ~= theirs end
+	return true
+end
+getgenv().HairIsEnemy = hairIsEnemy
+
+getgenv().HairLogTeams = function()
+	local Players = game:GetService("Players")
+	local lp = Players.LocalPlayer
+	print(("[TEAM] you: %s"):format(tostring(hairTeamKey(lp))))
+	for _, p in Players:GetPlayers() do
+		if p ~= lp then
+			print(("[TEAM] %s: key=%s  enemy=%s"):format(p.Name, tostring(hairTeamKey(p)), tostring(hairIsEnemy(p))))
+		end
+	end
+end
+
 local parent = (gethui and gethui()) or game:GetService("CoreGui")
 if getgenv().HairLibrary then
 	pcall(getgenv().HairLibrary.Unload, getgenv().HairLibrary)
@@ -210,9 +253,7 @@ do
 	getgenv().HairRB = RB
 
 	local function isEnemy(p)
-		if p == LocalPlayer then return false end
-		if LocalPlayer.Team and p.Team then return p.Team ~= LocalPlayer.Team end
-		return true
+		return getgenv().HairIsEnemy(p)
 	end
 
 	local function myRoot()
@@ -387,14 +428,10 @@ local function buildMenu()
 	end
 
 	-- ===== targeting =====
-	-- Team check: uses Roblox Teams when both players have one.
-	-- Rivals' own team marking is NOT measured; if no Team is set, everyone counts as enemy.
+	-- Team check lives at file scope (getgenv().HairIsEnemy): tries every common
+	-- team marker so teammates are not targeted. "Log teams" prints what it finds.
 	local function isEnemy(p)
-		if p == LocalPlayer then return false end
-		if LocalPlayer.Team and p.Team then
-			return p.Team ~= LocalPlayer.Team
-		end
-		return true
+		return getgenv().HairIsEnemy(p)
 	end
 	local function aliveRoot(p)
 		local char = p.Character
@@ -670,10 +707,16 @@ local function buildMenu()
 	local teamLabel = CombatBox:AddLabel("Teams: -")
 	task.spawn(function()
 		while not menuUnloaded do
-			local mode = LocalPlayer.Team and "Roblox Teams" or "none (all = enemy)"
-			pcall(teamLabel.SetText, teamLabel, "Teams: " .. mode)
+			-- show which marker the shared check is using, via the local player's key
+			local key = select(2, pcall(function()
+				return (LocalPlayer.Team and ("team:" .. LocalPlayer.Team.Name)) or "none (all = enemy)"
+			end))
+			pcall(teamLabel.SetText, teamLabel, "Teams: " .. tostring(key))
 			task.wait(1)
 		end
+	end)
+	CombatBox:AddButton("Log teams", function()
+		if type(getgenv().HairLogTeams) == "function" then getgenv().HairLogTeams() end
 	end)
 
 	local RageBox = CombatTab:AddLeftGroupbox("Ragebot")
