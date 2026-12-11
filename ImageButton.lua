@@ -200,6 +200,15 @@ local function buildMenu()
 	local CombatTab = Window:AddTab("Combat")
 	local MainTab = Window:AddTab("Main")
 	local SettingsTab = Window:AddTab("Settings")
+	-- only one of these may move the character at a time
+	local MOVE_IDS = { "HairVoid", "HairUV", "HairOrbit", "HairCounter", "HairTP", "HairAA", "HairNebu" }
+	local function exclusive(me)
+		for _, id in MOVE_IDS do
+			local t = getgenv().Toggles[id]
+			if id ~= me and t and t.Value then t:SetValue(false) end
+		end
+	end
+
 	-- Void: hold the character far up, swaying left/right
 	local VOID_Y = 102829282887
 	local VOID_SWAY = 292728373877
@@ -250,11 +259,7 @@ local function buildMenu()
 		Default = false,
 		Callback = function(on)
 			if on then
-				local uvt = getgenv().Toggles.HairUV
-				if uvt and uvt.Value then uvt:SetValue(false) end
-				local ot, ct = getgenv().Toggles.HairOrbit, getgenv().Toggles.HairCounter
-				if ot and ot.Value then ot:SetValue(false) end
-				if ct and ct.Value then ct:SetValue(false) end
+				exclusive("HairVoid")
 				if not voidConn and not startVoid() then
 					warn("[HairButton] Void: no character")
 				end
@@ -380,12 +385,7 @@ local function buildMenu()
 		Default = false,
 		Callback = function(on)
 			if on then
-				local vt = getgenv().Toggles.HairVoid
-				if vt and vt.Value then vt:SetValue(false) end
-				local uvt = getgenv().Toggles.HairUV
-				if uvt and uvt.Value then uvt:SetValue(false) end
-				local ct = getgenv().Toggles.HairCounter
-				if ct and ct.Value then ct:SetValue(false) end
+				exclusive("HairOrbit")
 				startOrbit()
 			else
 				stopOrbit()
@@ -483,10 +483,7 @@ local function buildMenu()
 		Default = false,
 		Callback = function(on)
 			if on then
-				for _, id in { "HairVoid", "HairOrbit", "HairCounter" } do
-					local t = getgenv().Toggles[id]
-					if t and t.Value then t:SetValue(false) end
-				end
+				exclusive("HairUV")
 				if not uvConn and not startUV() then
 					warn("[HairButton] Unhittable Void: no character")
 				end
@@ -501,16 +498,224 @@ local function buildMenu()
 		Default = false,
 		Callback = function(on)
 			if on then
-				local vt, ot = getgenv().Toggles.HairVoid, getgenv().Toggles.HairOrbit
-				if vt and vt.Value then vt:SetValue(false) end
-				local uvt = getgenv().Toggles.HairUV
-				if uvt and uvt.Value then uvt:SetValue(false) end
-				if ot and ot.Value then ot:SetValue(false) end
+				exclusive("HairCounter")
 				if not counterConn and not startCounter() then
 					warn("[HairButton] UE Counter: no character")
 				end
 			else
 				stopCounter()
+			end
+		end,
+	})
+
+	-- ===== shared helpers for TP / Anti Aim / Nebu =====
+	local function humanoid()
+		local char = LocalPlayer.Character
+		return char and char:FindFirstChildOfClass("Humanoid")
+	end
+	local BELLY = CFrame.Angles(-math.pi / 2, 0, 0) -- front faces the ground
+	local function yawOf(cf)
+		local lv = cf.LookVector
+		return math.atan2(-lv.X, -lv.Z)
+	end
+	local savedHum = {}
+	local function layDown(on)
+		local hum = humanoid()
+		if not hum then return end
+		if on then
+			if savedHum.hum ~= hum then
+				savedHum = { hum = hum, ps = hum.PlatformStand, ar = hum.AutoRotate }
+			end
+			hum.PlatformStand = true
+			hum.AutoRotate = false
+		elseif savedHum.hum == hum then
+			hum.PlatformStand = savedHum.ps
+			hum.AutoRotate = savedHum.ar
+			savedHum = {}
+		end
+	end
+
+	-- ===== TP to enemy (Combat) =====
+	local tpMethod = "Behind"
+	local tpConn, tpTarget
+	local function stopTP()
+		if tpConn then
+			tpConn:Disconnect()
+			tpConn = nil
+		end
+		tpTarget = nil
+		layDown(false)
+	end
+	local function startTP()
+		stopTP()
+		tpConn = RunService.Heartbeat:Connect(function()
+			local me = rootPart()
+			if not me or not inMatch() then return end
+			local tRoot
+			if tpTarget then
+				tRoot = aliveParts(tpTarget)
+				if not tRoot or not isEnemy(tpTarget) then tpTarget = nil end
+			end
+			if not tpTarget then
+				tpTarget, tRoot = nearestEnemy(me.Position)
+				if not tpTarget then return end
+			end
+			local ecf = tRoot.CFrame
+			me.AssemblyLinearVelocity = Vector3.zero
+			if tpMethod == "Behind" then
+				layDown(false)
+				me.CFrame = ecf * CFrame.new(0, 0, 5)
+			elseif tpMethod == "Under" then
+				layDown(false)
+				me.CFrame = ecf * CFrame.new(0, -2, 0)
+			else -- Up
+				layDown(true)
+				me.CFrame = CFrame.new(ecf.Position + Vector3.new(0, 5, 0)) * CFrame.Angles(0, yawOf(ecf), 0) * BELLY
+			end
+		end)
+	end
+
+	local TPBox = CombatTab:AddRightGroupbox("TP")
+	TPBox:AddDropdown("HairTPMethod", {
+		Text = "Method",
+		Values = { "Behind", "Under", "Up" },
+		Default = 1,
+		Callback = function(v) tpMethod = v end,
+	})
+	TPBox:AddToggle("HairTP", {
+		Text = "TP to enemy",
+		Default = false,
+		Callback = function(on)
+			if on then
+				exclusive("HairTP")
+				startTP()
+			else
+				stopTP()
+			end
+		end,
+	})
+	TPBox:AddLabel("Behind: 5 studs behind back")
+	TPBox:AddLabel("Under: 2 studs under")
+	TPBox:AddLabel("Up: 5 studs above, on belly")
+
+	-- ===== Anti Aim (HvH) =====
+	local AA_SPIN_SPEED = 1000 -- degrees per second
+	local aaMethod = "Jitter"
+	local aaConn
+	local function stopAA()
+		if aaConn then
+			aaConn:Disconnect()
+			aaConn = nil
+		end
+		layDown(false)
+	end
+	local function startAA()
+		stopAA()
+		local spinYaw = 0
+		local rayParams = RaycastParams.new()
+		rayParams.FilterType = Enum.RaycastFilterType.Exclude
+		aaConn = RunService.Heartbeat:Connect(function(dt)
+			local me = rootPart()
+			if not me then return end
+			if aaMethod == "Spin" then
+				layDown(false)
+				local hum = humanoid()
+				if hum then hum.AutoRotate = false end
+				spinYaw = (spinYaw + math.rad(AA_SPIN_SPEED) * dt) % (math.pi * 2)
+				me.CFrame = CFrame.new(me.Position) * CFrame.Angles(0, spinYaw, 0)
+			else -- Jitter: on belly, on the ground if there is ground below, else where you are
+				layDown(true)
+				rayParams.FilterDescendantsInstances = { LocalPlayer.Character }
+				local pos = me.Position
+				local hit = workspace:Raycast(pos, Vector3.new(0, -10, 0), rayParams)
+				if hit then pos = hit.Position + Vector3.new(0, 0.6, 0) end
+				local yaw = math.rad(math.random(0, 359))
+				me.AssemblyLinearVelocity = Vector3.zero
+				me.CFrame = CFrame.new(pos) * CFrame.Angles(0, yaw, 0) * BELLY
+			end
+		end)
+	end
+
+	local AABox = HvHTab:AddRightGroupbox("Anti Aim")
+	AABox:AddDropdown("HairAAMethod", {
+		Text = "Method",
+		Values = { "Jitter", "Spin" },
+		Default = 1,
+		Callback = function(v)
+			aaMethod = v
+			if v ~= "Spin" then
+				local hum = humanoid()
+				if hum and savedHum.hum ~= hum then hum.AutoRotate = true end
+			end
+		end,
+	})
+	AABox:AddToggle("HairAA", {
+		Text = "Anti Aim",
+		Default = false,
+		Callback = function(on)
+			if on then
+				exclusive("HairAA")
+				startAA()
+			else
+				stopAA()
+				local hum = humanoid()
+				if hum then hum.AutoRotate = true end
+			end
+		end,
+	})
+
+	-- ===== Nebu Counter (HvH) =====
+	-- Y from 10000, +1000 every 0.9 ms, Z = -91 plus a repeating +3 -1 +4 -3 +6 pattern (0.4 s per step)
+	local NEBU_START_Y = 10000
+	local NEBU_STEP = 1000
+	local NEBU_INTERVAL = 0.0009
+	local NEBU_Z = -91
+	local NEBU_PATTERN = { 3, -1, 4, -3, 6 }
+	local NEBU_PATTERN_STEP = 0.4
+	local nebuConn, nebuReturn
+	local function stopNebu()
+		if nebuConn then
+			nebuConn:Disconnect()
+			nebuConn = nil
+		end
+		local root = rootPart()
+		if root and nebuReturn then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.CFrame = nebuReturn
+		end
+		nebuReturn = nil
+	end
+	local function startNebu()
+		local root = rootPart()
+		if not root then return false end
+		nebuReturn = root.CFrame
+		local x = root.Position.X
+		local y, acc, t = NEBU_START_Y, 0, 0
+		nebuConn = RunService.Heartbeat:Connect(function(dt)
+			local r = rootPart()
+			if not r then return end
+			acc += dt
+			t += dt
+			local steps = acc // NEBU_INTERVAL
+			acc -= steps * NEBU_INTERVAL
+			y += steps * NEBU_STEP
+			local i = math.floor(t / NEBU_PATTERN_STEP) % #NEBU_PATTERN + 1
+			r.AssemblyLinearVelocity = Vector3.zero
+			r.CFrame = CFrame.new(x, y, NEBU_Z + NEBU_PATTERN[i])
+		end)
+		return true
+	end
+	HvHBox:AddToggle("HairNebu", {
+		Text = "Nebu Counter",
+		Default = false,
+		Callback = function(on)
+			if on then
+				exclusive("HairNebu")
+				if not nebuConn and not startNebu() then
+					warn("[HairButton] Nebu Counter: no character")
+				end
+			else
+				stopNebu()
 			end
 		end,
 	})
@@ -521,6 +726,9 @@ local function buildMenu()
 		stopOrbit()
 		stopCounter()
 		stopUV()
+		stopTP()
+		stopAA()
+		stopNebu()
 	end)
 
 
