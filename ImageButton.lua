@@ -258,7 +258,6 @@ local function buildMenu()
 			end
 		end,
 	})
-	Library:OnUnload(stopVoid)
 	LocalPlayer.CharacterAdded:Connect(function()
 		if voidConn then
 			voidConn:Disconnect()
@@ -268,7 +267,162 @@ local function buildMenu()
 			if getgenv().Toggles.HairVoid and getgenv().Toggles.HairVoid.Value then startVoid() end
 		end
 	end)
-	CombatTab:AddLeftGroupbox("Combat"):AddLabel("Empty")
+
+	local menuUnloaded = false
+
+	-- ===== targeting (shared by Orbit and Void aimbot) =====
+	local Players = game:GetService("Players")
+	local Camera = workspace.CurrentCamera
+
+	-- Team check: uses Roblox Teams when both players have one.
+	-- Rivals' own team marking is NOT measured; if no Team is set, everyone counts as enemy.
+	local function isEnemy(p)
+		if p == LocalPlayer then return false end
+		if LocalPlayer.Team and p.Team then
+			return p.Team ~= LocalPlayer.Team
+		end
+		return true
+	end
+
+	local function aliveParts(p)
+		local char = p.Character
+		if not char then return end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local root = char:FindFirstChild("HumanoidRootPart")
+		if not hum or not root or hum.Health <= 0 then return end
+		return root, char:FindFirstChild("Head") or root
+	end
+
+	local function nearestEnemy(fromPos)
+		local best, bestRoot, bestHead, bestDist
+		for _, p in Players:GetPlayers() do
+			if isEnemy(p) then
+				local root, head = aliveParts(p)
+				if root then
+					local d = (root.Position - fromPos).Magnitude
+					if d == d and (not bestDist or d < bestDist) then
+						best, bestRoot, bestHead, bestDist = p, root, head, d
+					end
+				end
+			end
+		end
+		return best, bestRoot, bestHead
+	end
+
+	local function inMatch()
+		local root = rootPart()
+		local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+		return root ~= nil and hum ~= nil and hum.Health > 0
+	end
+
+	-- ===== Orbit =====
+	local ORBIT = {
+		Circle = { radius = 5, height = 0, speed = 100 }, -- speed in studs/second along the circle
+		Up = { radius = 2, height = 5, speed = 20 },
+	}
+	local orbitMethod = "Circle"
+	local orbitConn, orbitAngle, orbitTarget
+
+	local function stopOrbit()
+		if orbitConn then
+			orbitConn:Disconnect()
+			orbitConn = nil
+		end
+		orbitTarget = nil
+	end
+
+	local function startOrbit()
+		stopOrbit()
+		orbitConn = RunService.Heartbeat:Connect(function(dt)
+			local me = rootPart()
+			if not me or not inMatch() then return end
+			local tRoot
+			if orbitTarget then
+				tRoot = aliveParts(orbitTarget)
+				if not tRoot or not isEnemy(orbitTarget) then orbitTarget = nil end
+			end
+			if not orbitTarget then
+				orbitTarget, tRoot = nearestEnemy(me.Position)
+				if not orbitTarget then return end
+				-- start behind the enemy: their back is +Z in their CFrame
+				local back = tRoot.CFrame.LookVector * -1
+				orbitAngle = math.atan2(back.Z, back.X)
+			end
+			local cfg = ORBIT[orbitMethod]
+			orbitAngle += (cfg.speed / cfg.radius) * dt
+			local center = tRoot.Position
+			local pos = center + Vector3.new(math.cos(orbitAngle) * cfg.radius, cfg.height, math.sin(orbitAngle) * cfg.radius)
+			me.AssemblyLinearVelocity = Vector3.zero
+			if cfg.height > 0 then
+				me.CFrame = CFrame.lookAt(pos, Vector3.new(center.X, pos.Y, center.Z))
+			else
+				me.CFrame = CFrame.lookAt(pos, center)
+			end
+		end)
+	end
+
+	local CombatBox = CombatTab:AddLeftGroupbox("Orbit")
+	CombatBox:AddDropdown("HairOrbitMethod", {
+		Text = "Method",
+		Values = { "Circle", "Up" },
+		Default = 1,
+		Callback = function(v)
+			if ORBIT[v] then orbitMethod = v end
+		end,
+	})
+	CombatBox:AddToggle("HairOrbit", {
+		Text = "Orbit enemy",
+		Default = false,
+		Callback = function(on)
+			if on then
+				local vt = getgenv().Toggles.HairVoid
+				if vt and vt.Value then vt:SetValue(false) end
+				startOrbit()
+			else
+				stopOrbit()
+			end
+		end,
+	})
+	CombatBox:AddLabel("Circle: 5 studs behind, 100 speed")
+	CombatBox:AddLabel("Up: 5 studs above, 2 stud sway, 20 speed")
+	local teamLabel = CombatBox:AddLabel("Teams: -")
+	task.spawn(function()
+		while not menuUnloaded do
+			local mode = LocalPlayer.Team and "Roblox Teams" or "none (all = enemy)"
+			pcall(teamLabel.SetText, teamLabel, "Teams: " .. mode)
+			task.wait(1)
+		end
+	end)
+
+	-- ===== Void aimbot =====
+	local AIM_BIND = "HairVoidAim"
+	HvHBox:AddToggle("HairVoidAim", {
+		Text = "Aimbot head (while Void)",
+		Default = true,
+	})
+	RunService:BindToRenderStep(AIM_BIND, Enum.RenderPriority.Camera.Value + 1, function()
+		local vt, at = getgenv().Toggles.HairVoid, getgenv().Toggles.HairVoidAim
+		if not (vt and vt.Value and at and at.Value and voidReturn) then return end
+		local _, _, head = nearestEnemy(voidReturn.Position)
+		if not head then return end
+		Camera = workspace.CurrentCamera
+		local camPos = Camera.CFrame.Position
+		Camera.CFrame = CFrame.lookAt(camPos, head.Position) -- instant snap
+	end)
+
+	Library:OnUnload(function()
+		menuUnloaded = true
+		stopVoid()
+		stopOrbit()
+		pcall(RunService.UnbindFromRenderStep, RunService, AIM_BIND)
+	end)
+
+	-- Void and Orbit both move the character; turning Void on turns Orbit off
+	getgenv().Toggles.HairVoid:OnChanged(function(on)
+		local ot = getgenv().Toggles.HairOrbit
+		if on and ot and ot.Value then ot:SetValue(false) end
+	end)
+
 	MainTab:AddLeftGroupbox("Main"):AddLabel("Empty")
 
 	local THEMES = {
