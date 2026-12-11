@@ -142,7 +142,7 @@ button.MouseButton1Up:Connect(function()
 end)
 
 -- position box (bottom-left)
-do
+pcall(function()
 	local box = Instance.new("Frame")
 	box.Name = "PositionBox"
 	box.AnchorPoint = Vector2.new(0, 1)
@@ -217,7 +217,7 @@ do
 			end
 		end)
 	end)
-end
+end)
 
 -- ============================================================
 -- Ragebot — picks the best enemy, void-spams to stay unhittable,
@@ -240,7 +240,7 @@ local RAGE_CONFIG = {
 	buildArgs = nil,  -- function(headPart, originPos) return headPart, headPart.Position end
 }
 
-do
+pcall(function()
 	local Players = game:GetService("Players")
 	local RunService = game:GetService("RunService")
 	local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -385,7 +385,7 @@ do
 		end
 		print(("[REMOTE] %d remotes under ReplicatedStorage"):format(n))
 	end
-end
+end)
 
 local Library
 local function buildMenu()
