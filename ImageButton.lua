@@ -575,20 +575,20 @@ local function buildMenu()
 	end
 
 	local MODES = {
-		HairVoid = { -- old Void: Y 102829282887, sways left/right 292728373877 (flips every frame)
+		HairVoid = { -- old Void: Y 102829282887, sways left/right 292728373877 (smooth)
 			void = true,
-			start = function(s) s.side = 1 end,
+			start = function(s) s.t0 = os.clock() end,
 			step = function(s)
-				s.side = -s.side
-				return CFrame.new(s.side * 292728373877, 102829282887, 0)
+				local o = math.sin((os.clock() - s.t0) * 8) * 292728373877
+				return CFrame.new(o, 102829282887, 0)
 			end,
 		},
-		HairUV = { -- Unhittable Void: Y 29287282828292872927282728, sways up/down 28272828272828283722872 (flips every frame)
+		HairUV = { -- Unhittable Void: Y 29287282828292872927282728, sways up/down 28272828272828283722872 (smooth)
 			void = true,
-			start = function(s) s.side = 1 end,
+			start = function(s) s.t0 = os.clock() end,
 			step = function(s)
-				s.side = -s.side
-				return CFrame.new(0, 29287282828292872927282728 + s.side * 28272828272828283722872, 0)
+				local o = math.sin((os.clock() - s.t0) * 8) * 28272828272828283722872
+				return CFrame.new(0, 29287282828292872927282728 + o, 0)
 			end,
 		},
 		HairCounter = { -- X 73, Z 7, Y from 10000, +1000 every 0.9 ms
