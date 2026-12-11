@@ -171,6 +171,149 @@ do
 	end)
 end
 
+-- ============================================================
+-- Bullet Redirect (projectile aimbot) — no hook, no camera.
+-- Watches for your bullet parts spawning and steers them to the
+-- nearest enemy's head. Works only if Rivals' bullets are real
+-- traveling parts whose path decides the hit. If bullets are
+-- instant hitscan, this does nothing — not verified on your build.
+--
+-- UNKNOWN: the bullet part's name/parent is NOT measured. Auto
+-- mode tracks any small part that spawns near you. If it grabs
+-- the wrong thing, turn on "Log new parts", fire once, read F9,
+-- and set BULLET_CONFIG.namePattern.
+-- ============================================================
+local BULLET_CONFIG = {
+	namePattern = nil,   -- e.g. "Bullet" (Lua pattern, matched in the part name). nil = auto by shape.
+	maxSize = 10,        -- parts bigger than this (studs, longest axis) are ignored in auto mode
+	spawnRange = 60,     -- auto: only track parts that spawn within this many studs of you
+	life = 2.0,          -- seconds to keep steering a tracked bullet
+	speed = 400,         -- studs/second used to march an anchored bullet (uncalibrated)
+}
+
+do
+	local Players = game:GetService("Players")
+	local RunService = game:GetService("RunService")
+	local LocalPlayer = Players.LocalPlayer
+
+	local BR = getgenv().HairBR or {}
+	BR.enabled = BR.enabled or false
+	BR.log = false
+	BR.config = BULLET_CONFIG
+	getgenv().HairBR = BR
+
+	local function isEnemy(p)
+		if p == LocalPlayer then return false end
+		if LocalPlayer.Team and p.Team then return p.Team ~= LocalPlayer.Team end
+		return true
+	end
+
+	local function myRootPos()
+		local char = LocalPlayer.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		return root and root.Position
+	end
+
+	-- nearest living enemy head to a world position
+	local function nearestHead(fromPos)
+		local best, bestD
+		for _, p in Players:GetPlayers() do
+			if isEnemy(p) then
+				local char = p.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				local head = char and char:FindFirstChild("Head")
+				if hum and head and hum.Health > 0 then
+					local d = (head.Position - fromPos).Magnitude
+					if d == d and (not bestD or d < bestD) then best, bestD = head, d end
+				end
+			end
+		end
+		return best
+	end
+
+	local function partOfCharacter(inst)
+		local model = inst:FindFirstAncestorWhichIsA("Model")
+		return model and Players:GetPlayerFromCharacter(model) ~= nil
+	end
+
+	local tracked = {}
+
+	-- decide whether a freshly added part is one of our bullets
+	local function isBullet(part)
+		if not part:IsA("BasePart") then return false end
+		local cfg = BR.config
+		if cfg.namePattern then
+			return part.Name:find(cfg.namePattern) ~= nil
+		end
+		-- auto heuristic: small, near us, not a character part
+		if math.max(part.Size.X, part.Size.Y, part.Size.Z) > cfg.maxSize then return false end
+		if partOfCharacter(part) then return false end
+		local mine = myRootPos()
+		if not mine then return false end
+		return (part.Position - mine).Magnitude <= cfg.spawnRange
+	end
+
+	local okConn = pcall(function()
+		workspace.DescendantAdded:Connect(function(inst)
+			local st = getgenv().HairBR
+			if not st or not (st.enabled or st.log) then return end
+			-- defer one step so Size/Position are set
+			task.defer(function()
+				if typeof(inst) ~= "Instance" or not inst:IsA("BasePart") then return end
+				local ok, bullet = pcall(isBullet, inst)
+				if not ok or not bullet then return end
+				if st.log then
+					pcall(function()
+						print(("[BULLET] %s  parent=%s  size=%.1f"):format(
+							inst.Name, tostring(inst.Parent), math.max(inst.Size.X, inst.Size.Y, inst.Size.Z)))
+					end)
+				end
+				if st.enabled then
+					tracked[inst] = os.clock() + st.config.life
+				end
+			end)
+		end)
+	end)
+
+	if not getgenv().HairBRStepBound then
+		local okStep = pcall(function()
+			RunService.Heartbeat:Connect(function(dt)
+				local st = getgenv().HairBR
+				if not st or not st.enabled then
+					if next(tracked) then table.clear(tracked) end
+					return
+				end
+				for part, expire in pairs(tracked) do
+					if typeof(part) ~= "Instance" or not part.Parent or os.clock() > expire then
+						tracked[part] = nil
+					else
+						local head = nearestHead(part.Position)
+						if head then
+							local to = head.Position - part.Position
+							local dist = to.Magnitude
+							if dist > 0.1 then
+								local u = to / dist
+								pcall(function()
+									if part.Anchored then
+										local step = math.min(dist, st.config.speed * dt)
+										part.CFrame = CFrame.new(part.Position + u * step, head.Position)
+									else
+										local sp = part.AssemblyLinearVelocity.Magnitude
+										if sp < 1 then sp = st.config.speed end
+										part.AssemblyLinearVelocity = u * sp
+										part.CFrame = CFrame.new(part.Position, head.Position)
+									end
+								end)
+							end
+						end
+					end
+				end
+			end)
+		end)
+		if okStep then getgenv().HairBRStepBound = true end
+	end
+end
+
 local Library
 local function buildMenu()
 	local LINORIA_URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/10c7fe105872fa9ff7e2ead3f6acd35225842d15/lib/Linoria.lua"
@@ -507,6 +650,20 @@ local function buildMenu()
 			task.wait(1)
 		end
 	end)
+
+	local BRBox = CombatTab:AddLeftGroupbox("Bullet Redirect")
+	BRBox:AddToggle("HairBR", {
+		Text = "Bullet Redirect",
+		Default = false,
+		Callback = function(on) getgenv().HairBR.enabled = on end,
+	})
+	BRBox:AddToggle("HairBRLog", {
+		Text = "Log new parts (find bullet)",
+		Default = false,
+		Tooltip = "Turn on, fire once, read F9, set BULLET_CONFIG.namePattern",
+		Callback = function(on) getgenv().HairBR.log = on end,
+	})
+	BRBox:AddLabel("Only works if bullets are parts.")
 
 	local TPBox = CombatTab:AddRightGroupbox("TP")
 	TPBox:AddDropdown("HairTPMethod", {
