@@ -162,9 +162,9 @@ do
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 		if root then
 			local p = root.Position
-			labels.X.Text = ("X: %.1f"):format(p.X)
-			labels.Y.Text = ("Y: %.1f"):format(p.Y)
-			labels.Z.Text = ("Z: %.1f"):format(p.Z)
+			labels.X.Text = ("X: %.0f"):format(p.X)
+			labels.Y.Text = ("Y: %.0f"):format(p.Y)
+			labels.Z.Text = ("Z: %.0f"):format(p.Z)
 		else
 			labels.X.Text, labels.Y.Text, labels.Z.Text = "X: -", "Y: -", "Z: -"
 		end
@@ -399,10 +399,10 @@ local function buildMenu()
 		end
 	end)
 
-	-- ===== Y Counter: X 73, Z 7, Y from 5000, +1000 every 0.8 ms =====
+	-- ===== UE Counter: X 73, Z 7, Y from 5000000, +1000000 every 0.8 ms =====
 	local COUNTER_X, COUNTER_Z = 73, 7
-	local COUNTER_START_Y = 5000
-	local COUNTER_STEP = 1000
+	local COUNTER_START_Y = 5000000
+	local COUNTER_STEP = 1000000
 	local COUNTER_INTERVAL = 0.0008
 	local counterConn, counterReturn
 
@@ -438,7 +438,7 @@ local function buildMenu()
 	end
 
 	HvHBox:AddToggle("HairCounter", {
-		Text = "Y Counter",
+		Text = "UE Counter",
 		Default = false,
 		Callback = function(on)
 			if on then
@@ -446,7 +446,7 @@ local function buildMenu()
 				if vt and vt.Value then vt:SetValue(false) end
 				if ot and ot.Value then ot:SetValue(false) end
 				if not counterConn and not startCounter() then
-					warn("[HairButton] Y Counter: no character")
+					warn("[HairButton] UE Counter: no character")
 				end
 			else
 				stopCounter()
