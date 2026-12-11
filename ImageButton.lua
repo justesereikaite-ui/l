@@ -10,45 +10,105 @@ local SOUND_FILE = "hair_button_click.mp3"
 -- and uses the first one both players have. If none is found, everyone counts
 -- as an enemy (old behaviour). Use "Log teams" in the Combat tab to see which
 -- marker your build actually uses.
-local function hairTeamKey(p)
-	local ok, key = pcall(function()
-		if typeof(p) ~= "Instance" or not p:IsA("Player") then return nil end
-		if p.Team then return "team:" .. p.Team.Name end
-		for _, name in { "Team", "team", "TeamName", "TeamId", "Side", "Squad" } do
-			local v = p:GetAttribute(name)
-			if v ~= nil then return "attr:" .. name .. "=" .. tostring(v) end
-		end
+-- Every team-ish signal a player carries: real Team, TeamColor, every attribute
+-- on the player and character, and leaderstats. We don't guess the field name;
+-- we read them all and let the resolver find which one splits the teams.
+local function hairSignals(p)
+	local t = {}
+	pcall(function()
+		if typeof(p) ~= "Instance" or not p:IsA("Player") then return end
+		if p.Team then t["Team"] = p.Team.Name end
+		if p.Neutral == false then t["TeamColor"] = tostring(p.TeamColor) end
+		for k, v in pairs(p:GetAttributes()) do t["a:" .. k] = tostring(v) end
 		local char = p.Character
 		if char then
-			for _, name in { "Team", "team", "TeamName", "TeamId", "Side" } do
-				local v = char:GetAttribute(name)
-				if v ~= nil then return "char:" .. name .. "=" .. tostring(v) end
+			for k, v in pairs(char:GetAttributes()) do t["c:" .. k] = tostring(v) end
+		end
+		local ls = p:FindFirstChild("leaderstats")
+		if ls then
+			for _, c in ipairs(ls:GetChildren()) do
+				pcall(function() t["l:" .. c.Name] = tostring(c.Value) end)
 			end
 		end
-		if p.Neutral == false then return "color:" .. tostring(p.TeamColor) end
-		return nil
 	end)
-	return ok and key or nil
+	return t
+end
+
+-- single readable key for logging/fallback
+local function hairTeamKey(p)
+	local s = hairSignals(p)
+	return s["Team"] and ("Team=" .. s["Team"]) or (s["TeamColor"] and ("Color=" .. s["TeamColor"])) or nil
+end
+
+-- LIVE auto-resolver: finds the field that splits the current players into
+-- teams. In a team mode (4+ players) the real team field has exactly 2 values
+-- and your value is shared with a teammate; junk fields (names, ids) don't.
+-- Cached ~1s so it re-checks as the match changes. Returns the field name or nil.
+local hairField, hairFieldAt = nil, 0
+local function hairPickField()
+	local Players = game:GetService("Players")
+	local lp = Players.LocalPlayer
+	local players = Players:GetPlayers()
+	if not lp or #players < 3 then return nil end -- need teammates to tell teams apart
+	local data = {}
+	for _, p in ipairs(players) do data[p] = hairSignals(p) end
+	local lpSig = data[lp]
+	if not lpSig then return nil end
+	for field, lpVal in pairs(lpSig) do
+		local groups, ok = {}, true
+		for _, p in ipairs(players) do
+			local v = data[p][field]
+			if v == nil then ok = false break end
+			groups[v] = (groups[v] or 0) + 1
+		end
+		if ok then
+			local distinct = 0
+			for _ in pairs(groups) do distinct += 1 end
+			-- real team field: 2 sides, and your side has at least one teammate
+			if distinct == 2 and groups[lpVal] and groups[lpVal] >= 2 then
+				return field
+			end
+		end
+	end
+	return nil
 end
 
 local function hairIsEnemy(p)
 	local lp = game:GetService("Players").LocalPlayer
 	if not lp or p == lp then return false end
-	local mine, theirs = hairTeamKey(lp), hairTeamKey(p)
-	if mine and theirs then return mine ~= theirs end
-	return true
+	local now = os.clock()
+	if now - hairFieldAt > 1 then
+		hairField = hairPickField()
+		hairFieldAt = now
+	end
+	if hairField then
+		local a = hairSignals(lp)[hairField]
+		local b = hairSignals(p)[hairField]
+		if a ~= nil and b ~= nil then return a ~= b end
+	end
+	-- fallback: real Roblox Team / TeamColor if present
+	local ka, kb = hairTeamKey(lp), hairTeamKey(p)
+	if ka and kb then return ka ~= kb end
+	return true -- no team data: every other player is an enemy
 end
 getgenv().HairIsEnemy = hairIsEnemy
+getgenv().HairTeamField = function() return hairField end
 
 getgenv().HairLogTeams = function()
 	local Players = game:GetService("Players")
 	local lp = Players.LocalPlayer
-	print(("[TEAM] you: %s"):format(tostring(hairTeamKey(lp))))
+	hairField = hairPickField()
+	hairFieldAt = os.clock()
+	print(("[TEAM] detected team field: %s"):format(tostring(hairField)))
+	local mine = hairField and hairSignals(lp)[hairField] or nil
+	print(("[TEAM] you (%s): %s"):format(lp.Name, tostring(mine)))
 	for _, p in Players:GetPlayers() do
 		if p ~= lp then
-			print(("[TEAM] %s: key=%s  enemy=%s"):format(p.Name, tostring(hairTeamKey(p)), tostring(hairIsEnemy(p))))
+			local v = hairField and hairSignals(p)[hairField] or nil
+			print(("[TEAM] %s: value=%s  enemy=%s"):format(p.Name, tostring(v), tostring(hairIsEnemy(p))))
 		end
 	end
+	print("[TEAM] If enemy is wrong, paste this whole block to Adele.")
 end
 
 local parent = (gethui and gethui()) or game:GetService("CoreGui")
@@ -489,6 +549,15 @@ local function buildMenu()
 	}
 	local orbitMethod, tpMethod = "Circle", "Behind"
 
+	-- Stable reference point for target picking. When a teleport mode (UE Counter,
+	-- Void, …) has moved your body far away, "closest enemy" measured from your
+	-- current position is meaningless, so Orbit/TP pick from aimFrom instead: the
+	-- position you were at before any teleport mode moved you (the driver sets it).
+	local aimFrom
+	local function pickFrom(root)
+		return aimFrom or (root and root.Position) or Vector3.zero
+	end
+
 	local MODES = {
 		HairVoid = { -- Y 102829282887, sways left/right 292728373877 (flips every frame)
 			void = true,
@@ -533,7 +602,7 @@ local function buildMenu()
 			start = function(s) s.target = nil end,
 			step = function(s, dt, root)
 				if not inMatch() then return end
-				local tRoot, fresh = trackTarget(s, root.Position)
+				local tRoot, fresh = trackTarget(s, pickFrom(root))
 				if not tRoot then return end
 				if fresh or not s.angle then
 					local back = -tRoot.CFrame.LookVector -- start behind the enemy
@@ -553,7 +622,7 @@ local function buildMenu()
 			start = function(s) s.target = nil end,
 			step = function(s, _, root)
 				if not inMatch() then return end
-				local tRoot = trackTarget(s, root.Position)
+				local tRoot = trackTarget(s, pickFrom(root))
 				if not tRoot then return end
 				local ecf = tRoot.CFrame
 				if tpMethod == "Behind" then
@@ -621,6 +690,11 @@ local function buildMenu()
 			local root = rootPart()
 			if not root then return end
 			frame += 1
+
+			-- stable aim origin: where you'd be without any teleport mode.
+			-- home is set when the first position mode turns on; if nothing has
+			-- teleported you yet, use your live position.
+			aimFrom = (home and home.Position) or root.Position
 
 			local results = {}
 			for _, id in MODE_ORDER do
