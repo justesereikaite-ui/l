@@ -399,11 +399,11 @@ local function buildMenu()
 		end
 	end)
 
-	-- ===== UE Counter: X 73, Z 7, Y from 5000000, +1000000 every 0.8 ms =====
+	-- ===== UE Counter: X 73, Z 7, Y from 50000000000, +1000 every 0.9 ms =====
 	local COUNTER_X, COUNTER_Z = 73, 7
-	local COUNTER_START_Y = 5000000
-	local COUNTER_STEP = 1000000
-	local COUNTER_INTERVAL = 0.0008
+	local COUNTER_START_Y = 50000000000
+	local COUNTER_STEP = 1000
+	local COUNTER_INTERVAL = 0.0009
 	local counterConn, counterReturn
 
 	local function stopCounter()
