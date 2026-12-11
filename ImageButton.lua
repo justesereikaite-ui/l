@@ -171,6 +171,206 @@ do
 	end)
 end
 
+-- ============================================================
+-- Silent Aim (ragebot) — rewrites your outgoing shot to the
+-- selected enemy's head. Hits through walls (no line-of-sight
+-- check is done, matching the Rivals build the guy reported).
+--
+-- UNKNOWN GAME VALUES: the gun's fire remote and its argument
+-- layout are NOT measured. Two ways to make it exact:
+--   1. Turn on "Log remotes" in the Combat tab, fire your gun
+--      once, open F9 console, read the printed remote name and
+--      arg types, then fill SA_CONFIG below.
+--   2. Leave it on auto: any FireServer whose arguments already
+--      point at a real player's character is retargeted by type
+--      (Instance->target part, world Vector3->head pos, unit
+--      Vector3->aim direction). This is a heuristic, not proven
+--      on your build; verify before trusting it.
+-- ============================================================
+local SA_CONFIG = {
+	remoteName = nil,    -- exact gun fire-remote name (string). nil = auto by argument shape.
+	targetSlot = nil,    -- 1-based arg index holding the target player/character/part. nil = auto.
+	positionSlot = nil,  -- 1-based arg index holding the hit Vector3 position. nil = auto.
+	directionSlot = nil, -- 1-based arg index holding the unit aim direction. nil = auto.
+	originMode = "Character", -- "Character" or "Camera": where the shot is treated as coming from (uncalibrated).
+}
+
+do
+	local Players = game:GetService("Players")
+	local RunService = game:GetService("RunService")
+	local LocalPlayer = Players.LocalPlayer
+
+	-- shared live state (read by the hook, written by the menu); survives re-execute
+	local SA = getgenv().HairSA or {}
+	SA.enabled = SA.enabled or false
+	SA.method = SA.method or "Closest"   -- "Closest" | "Low HP"
+	SA.part = SA.part or "Head"          -- "Head" | "Torso"
+	SA.log = false
+	SA.config = SA_CONFIG
+	getgenv().HairSA = SA
+
+	local function isEnemy(p)
+		if p == LocalPlayer then return false end
+		if LocalPlayer.Team and p.Team then return p.Team ~= LocalPlayer.Team end
+		return true
+	end
+
+	local function partOf(char, want)
+		if want == "Torso" then
+			return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+				or char:FindFirstChild("HumanoidRootPart")
+		end
+		return char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+	end
+
+	-- current best enemy, as { player, char, hum, part } or nil
+	local function getTarget()
+		local myChar = LocalPlayer.Character
+		local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+		local fromPos = myRoot and myRoot.Position or Vector3.zero
+		local best, bestScore
+		for _, p in Players:GetPlayers() do
+			if isEnemy(p) then
+				local char = p.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				if hum and root and hum.Health > 0 then
+					local score
+					if SA.method == "Low HP" then
+						score = hum.Health
+					else
+						score = (root.Position - fromPos).Magnitude
+					end
+					if score == score and (not bestScore or score < bestScore) then
+						best, bestScore = { player = p, char = char, hum = hum }, score
+					end
+				end
+			end
+		end
+		if best then
+			best.part = partOf(best.char, SA.part)
+			if not best.part then return nil end
+		end
+		return best
+	end
+
+	local function playerCharOf(inst)
+		if typeof(inst) ~= "Instance" then return nil end
+		if inst:IsA("Player") then return inst.Character end
+		local model = inst:IsA("Model") and inst or inst:FindFirstAncestorOfClass("Model")
+		if model and Players:GetPlayerFromCharacter(model) then return model end
+		return nil
+	end
+
+	local function originPos(target)
+		local myChar = LocalPlayer.Character
+		if SA.config.originMode == "Camera" and workspace.CurrentCamera then
+			return workspace.CurrentCamera.CFrame.Position
+		end
+		local root = myChar and myChar:FindFirstChild("HumanoidRootPart")
+		return root and root.Position or target.part.Position
+	end
+
+	-- does this outgoing call look like a shot aimed at a player? (auto mode gate)
+	local function looksLikeShot(args)
+		for i = 1, args.n do
+			if playerCharOf(args[i]) then return true end
+		end
+		return false
+	end
+
+	local function retarget(args, target)
+		local cfg = SA.config
+		local headPos = target.part.Position
+		local dir = (headPos - originPos(target)).Unit
+
+		if cfg.targetSlot or cfg.positionSlot or cfg.directionSlot then
+			-- explicit layout (verified by the guy)
+			if cfg.targetSlot then
+				local cur = args[cfg.targetSlot]
+				if typeof(cur) == "Instance" then
+					if cur:IsA("Player") then args[cfg.targetSlot] = target.player
+					elseif cur:IsA("Model") then args[cfg.targetSlot] = target.char
+					elseif cur:IsA("Humanoid") then args[cfg.targetSlot] = target.hum
+					else args[cfg.targetSlot] = target.part end
+				end
+			end
+			if cfg.positionSlot then args[cfg.positionSlot] = headPos end
+			if cfg.directionSlot then args[cfg.directionSlot] = dir end
+			return
+		end
+
+		-- auto: rewrite by argument type
+		for i = 1, args.n do
+			local v = args[i]
+			local tv = typeof(v)
+			if tv == "Instance" then
+				if v:IsA("BasePart") then args[i] = target.part
+				elseif v:IsA("Player") then args[i] = target.player
+				elseif v:IsA("Humanoid") then args[i] = target.hum
+				elseif v:IsA("Model") and Players:GetPlayerFromCharacter(v) then args[i] = target.char end
+			elseif tv == "Vector3" then
+				if math.abs(v.Magnitude - 1) < 0.1 then
+					args[i] = dir
+				else
+					args[i] = headPos
+				end
+			elseif tv == "CFrame" then
+				args[i] = CFrame.new(headPos)
+			end
+		end
+	end
+
+	local function logCall(remoteName, args)
+		local parts = {}
+		for i = 1, args.n do
+			local v = args[i]
+			local tv = typeof(v)
+			local extra = ""
+			if tv == "Instance" then extra = "(" .. v.ClassName .. " " .. v.Name .. ")"
+			elseif tv == "Vector3" then extra = string.format("(mag %.2f)", v.Magnitude)
+			elseif tv == "number" or tv == "string" or tv == "boolean" then extra = "=" .. tostring(v) end
+			parts[i] = string.format("[%d]%s%s", i, tv, extra)
+		end
+		print(("[SILENT] %s  %s"):format(tostring(remoteName), table.concat(parts, "  ")))
+	end
+
+	-- install the __namecall hook once; chain to whatever was there
+	if not getgenv().HairSilentInstalled and type(hookmetamethod) == "function" then
+		local newcc = (type(newcclosure) == "function" and newcclosure) or function(f) return f end
+		local getmethod = (type(getnamecallmethod) == "function" and getnamecallmethod) or function() return "" end
+		local old
+		local ok = pcall(function()
+			old = hookmetamethod(game, "__namecall", newcc(function(self, ...)
+				local st = getgenv().HairSA
+				if st and (st.enabled or st.log) and typeof(self) == "Instance" and self:IsA("RemoteEvent") then
+					local method = getmethod()
+					if method == "FireServer" then
+						local wantName = st.config.remoteName
+						if (not wantName) or self.Name == wantName then
+							local args = table.pack(...)
+							if st.log then pcall(logCall, self.Name, args) end
+							if st.enabled and (wantName or looksLikeShot(args)) then
+								local target = getTarget()
+								if target then
+									pcall(retarget, args, target)
+									return old(self, table.unpack(args, 1, args.n))
+								end
+							end
+						end
+					end
+				end
+				return old(self, ...)
+			end))
+		end)
+		if ok and type(old) == "function" then
+			getgenv().HairSilentInstalled = true
+		else
+			warn("[HairButton] silent aim: __namecall hook failed")
+		end
+	end
+end
+
 local Library
 local function buildMenu()
 	local LINORIA_URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/10c7fe105872fa9ff7e2ead3f6acd35225842d15/lib/Linoria.lua"
@@ -507,6 +707,34 @@ local function buildMenu()
 			task.wait(1)
 		end
 	end)
+
+	-- Silent Aim (ragebot): writes to the shared getgenv().HairSA the hook reads
+	local SABox = CombatTab:AddLeftGroupbox("Silent Aim")
+	SABox:AddToggle("HairSilent", {
+		Text = "Silent Aim (through walls)",
+		Default = false,
+		Callback = function(on) getgenv().HairSA.enabled = on end,
+	})
+	SABox:AddDropdown("HairSilentTarget", {
+		Text = "Target",
+		Values = { "Closest", "Low HP" },
+		Default = 1,
+		Callback = function(v) getgenv().HairSA.method = v end,
+	})
+	SABox:AddDropdown("HairSilentPart", {
+		Text = "Hit part",
+		Values = { "Head", "Torso" },
+		Default = 1,
+		Callback = function(v) getgenv().HairSA.part = v end,
+	})
+	SABox:AddToggle("HairSilentLog", {
+		Text = "Log remotes (find gun remote)",
+		Default = false,
+		Tooltip = "Turn on, fire your gun once, read F9 console, then set SA_CONFIG in the script",
+		Callback = function(on) getgenv().HairSA.log = on end,
+	})
+	SABox:AddLabel("Gun remote/args not measured.")
+	SABox:AddLabel("Auto mode or set SA_CONFIG.")
 
 	local TPBox = CombatTab:AddRightGroupbox("TP")
 	TPBox:AddDropdown("HairTPMethod", {
