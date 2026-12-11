@@ -575,20 +575,20 @@ local function buildMenu()
 	end
 
 	local MODES = {
-		HairVoid = { -- Y 102829282887, sways left/right 292728373877 (flips every frame)
+		HairVoid = { -- old Void: Y 1e6, sways left/right 3e5 (flips every frame)
 			void = true,
 			start = function(s) s.side = 1 end,
 			step = function(s)
 				s.side = -s.side
-				return CFrame.new(s.side * 292728373877, 102829282887, 0)
+				return CFrame.new(s.side * 300000, 1000000, 0)
 			end,
 		},
-		HairUV = { -- Y 29287282828292872927282728, sways up/down 28272828272828283722872 (flips every frame)
+		HairUV = { -- extreme (Unhittable) Void: Y 9e6, sways up/down 5e5 (flips every frame), sits at the crash ceiling
 			void = true,
 			start = function(s) s.side = 1 end,
 			step = function(s)
 				s.side = -s.side
-				return CFrame.new(0, 29287282828292872927282728 + s.side * 28272828272828283722872, 0)
+				return CFrame.new(0, 9000000 + s.side * 500000, 0)
 			end,
 		},
 		HairCounter = { -- X 73, Z 7, Y from 10000, +1000 every 0.9 ms
@@ -745,7 +745,7 @@ local function buildMenu()
 				-- CRASH GUARD: coordinates past ~1e6 overflow Roblox physics into
 				-- NaN/inf and hard-crash the client (no pcall can catch that). Clamp
 				-- every teleport to a safe-but-still-unhittable range and drop NaN.
-				local MAX = 1e6
+				local MAX = 1e7
 				local function sane(x)
 					if x ~= x or x == math.huge or x == -math.huge then return 0 end
 					return math.clamp(x, -MAX, MAX)
