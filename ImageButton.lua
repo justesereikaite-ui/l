@@ -93,6 +93,7 @@ local function hairIsEnemy(p)
 end
 getgenv().HairIsEnemy = hairIsEnemy
 getgenv().HairTeamField = function() return hairField end
+warn("[HAIR] 1 team ok")
 
 getgenv().HairLogTeams = function()
 	local Players = game:GetService("Players")
@@ -143,6 +144,7 @@ local gui = Instance.new("ScreenGui")
 gui.Name = "HairButtonGui"
 gui.ResetOnSpawn = false
 gui.Parent = parent
+warn("[HAIR] 2 button ok")
 
 local button = Instance.new("ImageButton")
 button.Image = imageId
@@ -446,6 +448,7 @@ pcall(function()
 		print(("[REMOTE] %d remotes under ReplicatedStorage"):format(n))
 	end
 end)
+warn("[HAIR] 3 ragebot ok")
 
 local Library
 local function buildMenu()
@@ -1072,6 +1075,7 @@ if not mok then
 	warn("[HairButton] menu failed: " .. tostring(merr))
 	Library = nil
 end
+warn("[HAIR] 4 menu ok")
 
 button.MouseButton1Click:Connect(function()
 	if Library then
@@ -1079,6 +1083,7 @@ button.MouseButton1Click:Connect(function()
 	end
 end)
 
+warn("[HAIR] 5 before crosshair")
 -- crosshair
 task.spawn(function()
 	local ok, err = pcall(function()
@@ -1088,3 +1093,4 @@ task.spawn(function()
 		warn("[HairButton] crosshair failed: " .. tostring(err))
 	end
 end)
+warn("[HAIR] 6 all loaded")
