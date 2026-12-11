@@ -76,6 +76,10 @@ end
 local function hairIsEnemy(p)
 	local lp = game:GetService("Players").LocalPlayer
 	if not lp or p == lp then return false end
+	-- 1) Roblox Teams are authoritative (the dumped mod for this game reads them):
+	--    same Team = teammate, different Team = enemy.
+	if lp.Team and p.Team then return p.Team ~= lp.Team end
+	-- 2) else the live resolver: find the field that splits players into sides.
 	local now = os.clock()
 	if now - hairFieldAt > 1 then
 		hairField = hairPickField()
@@ -86,10 +90,12 @@ local function hairIsEnemy(p)
 		local b = hairSignals(p)[hairField]
 		if a ~= nil and b ~= nil then return a ~= b end
 	end
-	-- fallback: real Roblox Team / TeamColor if present
+	-- 3) TeamColor if set
 	local ka, kb = hairTeamKey(lp), hairTeamKey(p)
 	if ka and kb then return ka ~= kb end
-	return true -- no team data: every other player is an enemy
+	-- 4) no team data at all: every other player is an enemy (range limit keeps
+	--    it to your own arena)
+	return true
 end
 getgenv().HairIsEnemy = hairIsEnemy
 getgenv().HairTeamField = function() return hairField end
@@ -339,6 +345,7 @@ pcall(function()
 	local function getTarget()
 		local root = myRoot()
 		local fromPos = root and root.Position or Vector3.zero
+		local maxR = tonumber(getgenv().HairMaxRange) or 300
 		local best, bestScore, bestPart
 		for _, p in Players:GetPlayers() do
 			if isEnemy(p) then
@@ -346,9 +353,12 @@ pcall(function()
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				local part = char and partOf(char, RB.part)
 				if hum and part and hum.Health > 0 then
-					local score = (RB.method == "Low HP") and hum.Health or (part.Position - fromPos).Magnitude
-					if score == score and (not bestScore or score < bestScore) then
-						best, bestScore, bestPart = p, score, part
+					local dist = (part.Position - fromPos).Magnitude
+					if maxR <= 0 or dist <= maxR then
+						local score = (RB.method == "Low HP") and hum.Health or dist
+						if score == score and (not bestScore or score < bestScore) then
+							best, bestScore, bestPart = p, score, part
+						end
 					end
 				end
 			end
@@ -512,13 +522,16 @@ local function buildMenu()
 		return root
 	end
 	local function nearestEnemy(fromPos)
+		-- only your arena: ignore enemies past HairMaxRange from where you really
+		-- are, so players in other matches are never targeted. 0 = no limit.
+		local maxR = tonumber(getgenv().HairMaxRange) or 300
 		local best, bestRoot, bestDist
 		for _, p in Players:GetPlayers() do
 			if isEnemy(p) then
 				local root = aliveRoot(p)
 				if root then
 					local d = (root.Position - fromPos).Magnitude
-					if d == d and (not bestDist or d < bestDist) then
+					if d == d and (maxR <= 0 or d <= maxR) and (not bestDist or d < bestDist) then
 						best, bestRoot, bestDist = p, root, d
 					end
 				end
@@ -812,6 +825,12 @@ local function buildMenu()
 			task.wait(1)
 		end
 	end)
+	CombatBox:AddSlider("HairMaxRange", {
+		Text = "Target range (0=all)",
+		Default = 300, Min = 0, Max = 2000, Rounding = 0,
+		Callback = function(v) getgenv().HairMaxRange = v end,
+	})
+	getgenv().HairMaxRange = getgenv().HairMaxRange or 300
 	CombatBox:AddButton("Log teams", function()
 		if type(getgenv().HairLogTeams) == "function" then getgenv().HairLogTeams() end
 	end)
