@@ -250,6 +250,8 @@ local function buildMenu()
 		Default = false,
 		Callback = function(on)
 			if on then
+				local uvt = getgenv().Toggles.HairUV
+				if uvt and uvt.Value then uvt:SetValue(false) end
 				local ot, ct = getgenv().Toggles.HairOrbit, getgenv().Toggles.HairCounter
 				if ot and ot.Value then ot:SetValue(false) end
 				if ct and ct.Value then ct:SetValue(false) end
@@ -380,6 +382,8 @@ local function buildMenu()
 			if on then
 				local vt = getgenv().Toggles.HairVoid
 				if vt and vt.Value then vt:SetValue(false) end
+				local uvt = getgenv().Toggles.HairUV
+				if uvt and uvt.Value then uvt:SetValue(false) end
 				local ct = getgenv().Toggles.HairCounter
 				if ct and ct.Value then ct:SetValue(false) end
 				startOrbit()
@@ -437,6 +441,61 @@ local function buildMenu()
 		return true
 	end
 
+	-- ===== Unhittable Void: Y 29287282828292872927282728, sway up/down 28272828272828283722872 =====
+	local UV_Y = 29287282828292872927282728
+	local UV_SWAY = 28272828272828283722872
+	local uvConn, uvReturn
+
+	local function stopUV()
+		if uvConn then
+			uvConn:Disconnect()
+			uvConn = nil
+		end
+		local root = rootPart()
+		if root and uvReturn then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.CFrame = uvReturn
+		end
+		uvReturn = nil
+		workspace.FallenPartsDestroyHeight = getgenv().HairOldFPDH or workspace.FallenPartsDestroyHeight
+	end
+
+	local function startUV()
+		local root = rootPart()
+		if not root then return false end
+		uvReturn = root.CFrame
+		getgenv().HairOldFPDH = getgenv().HairOldFPDH or workspace.FallenPartsDestroyHeight
+		pcall(function() workspace.FallenPartsDestroyHeight = 0 / 0 end)
+		local side = 1
+		-- 0.1 ms is faster than any frame, so it flips up/down every frame
+		uvConn = RunService.Heartbeat:Connect(function()
+			local r = rootPart()
+			if not r then return end
+			side = -side
+			r.AssemblyLinearVelocity = Vector3.zero
+			r.CFrame = CFrame.new(0, UV_Y + side * UV_SWAY, 0)
+		end)
+		return true
+	end
+
+	HvHBox:AddToggle("HairUV", {
+		Text = "Unhittable Void",
+		Default = false,
+		Callback = function(on)
+			if on then
+				for _, id in { "HairVoid", "HairOrbit", "HairCounter" } do
+					local t = getgenv().Toggles[id]
+					if t and t.Value then t:SetValue(false) end
+				end
+				if not uvConn and not startUV() then
+					warn("[HairButton] Unhittable Void: no character")
+				end
+			else
+				stopUV()
+			end
+		end,
+	})
+
 	HvHBox:AddToggle("HairCounter", {
 		Text = "UE Counter",
 		Default = false,
@@ -444,6 +503,8 @@ local function buildMenu()
 			if on then
 				local vt, ot = getgenv().Toggles.HairVoid, getgenv().Toggles.HairOrbit
 				if vt and vt.Value then vt:SetValue(false) end
+				local uvt = getgenv().Toggles.HairUV
+				if uvt and uvt.Value then uvt:SetValue(false) end
 				if ot and ot.Value then ot:SetValue(false) end
 				if not counterConn and not startCounter() then
 					warn("[HairButton] UE Counter: no character")
@@ -459,6 +520,7 @@ local function buildMenu()
 		stopVoid()
 		stopOrbit()
 		stopCounter()
+		stopUV()
 	end)
 
 
