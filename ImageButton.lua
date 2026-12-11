@@ -677,6 +677,24 @@ local function buildMenu()
 		local ok, err = loadConfig(name)
 		Library:Notify(ok and ("Loaded " .. name) or ("Load failed: " .. tostring(err)))
 	end)
+	CfgBox:AddButton({
+		Text = "Delete selected",
+		DoubleClick = true,
+		Tooltip = "Click twice to delete",
+		Func = function()
+			local name = getgenv().Options.HairCfgList.Value
+			local path = CFG_DIR .. "/" .. tostring(name) .. ".json"
+			if not canFiles or not delfile then
+				Library:Notify("Delete failed: executor has no delfile")
+			elseif not validName(name) or not isfile(path) then
+				Library:Notify("Delete failed: config not found")
+			else
+				delfile(path)
+				refresh()
+				Library:Notify("Deleted " .. name)
+			end
+		end,
+	})
 	CfgBox:AddButton("Refresh list", refresh)
 	if not canFiles then CfgBox:AddLabel("Executor has no file functions") end
 
