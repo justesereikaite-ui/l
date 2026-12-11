@@ -208,6 +208,8 @@ do
 	SA.log = false
 	SA.camAim = SA.camAim or false   -- no-hook camera lock
 	SA.camHold = (SA.camHold == nil) and true or SA.camHold -- only while holding fire
+	SA.hitbox = SA.hitbox or false   -- no-hook, no-camera head hitbox expander
+	SA.hitboxSize = SA.hitboxSize or 12
 	SA.config = SA_CONFIG
 	getgenv().HairSA = SA
 
@@ -410,6 +412,49 @@ do
 			end)
 		end)
 		if okBind then getgenv().HairCamBound = true end
+	end
+
+	-- NO-HOOK, NO-CAMERA head hitbox expander: grows each enemy's head locally so
+	-- normal shots register as headshots. Needs no hook and never moves your view.
+	-- Works only if the gun resolves hits client-side (Rivals' through-walls
+	-- behaviour suggests it does); not verified on your build. Ignores walls.
+	if not getgenv().HairHitboxBound then
+		local origSize = {}
+		local function restoreAll()
+			for part, sz in pairs(origSize) do
+				if typeof(part) == "Instance" and part.Parent then
+					pcall(function() part.Size = sz end)
+				end
+			end
+			table.clear(origSize)
+		end
+		getgenv().HairHitboxRestore = restoreAll
+		local okB = pcall(function()
+			RunService.Heartbeat:Connect(function()
+				local st = getgenv().HairSA
+				if not st or not st.hitbox then
+					if next(origSize) then restoreAll() end
+					return
+				end
+				local n = math.clamp(st.hitboxSize or 12, 1, 100)
+				local want = Vector3.new(n, n, n)
+				for _, p in Players:GetPlayers() do
+					if isEnemy(p) then
+						local char = p.Character
+						local head = char and char:FindFirstChild("Head")
+						if head and head:IsA("BasePart") then
+							if not origSize[head] then origSize[head] = head.Size end
+							pcall(function()
+								head.CanCollide = false
+								head.Massless = true
+								if head.Size ~= want then head.Size = want end
+							end)
+						end
+					end
+				end
+			end)
+		end)
+		if okB then getgenv().HairHitboxBound = true end
 	end
 end
 
@@ -785,6 +830,16 @@ local function buildMenu()
 		Default = true,
 		Callback = function(on) getgenv().HairSA.camHold = on end,
 	})
+	SABox:AddToggle("HairHitbox", {
+		Text = "Hitbox Head (no hook, no camera)",
+		Default = false,
+		Callback = function(on) getgenv().HairSA.hitbox = on end,
+	})
+	SABox:AddSlider("HairHitboxSize", {
+		Text = "Head hitbox size",
+		Default = 12, Min = 3, Max = 40, Rounding = 0,
+		Callback = function(v) getgenv().HairSA.hitboxSize = v end,
+	})
 	SABox:AddLabel("Gun remote/args not measured.")
 	SABox:AddLabel("Auto mode or set SA_CONFIG.")
 
@@ -818,6 +873,8 @@ local function buildMenu()
 	Library:OnUnload(function()
 		menuUnloaded = true
 		aaOn = false
+		if getgenv().HairSA then getgenv().HairSA.hitbox = false end
+		if type(getgenv().HairHitboxRestore) == "function" then pcall(getgenv().HairHitboxRestore) end
 		for _, id in MODE_ORDER do setMode(id, false) end
 		driver:Disconnect()
 		setLay(false, false)
