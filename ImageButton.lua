@@ -206,6 +206,8 @@ do
 	SA.method = SA.method or "Closest"   -- "Closest" | "Low HP"
 	SA.part = SA.part or "Head"          -- "Head" | "Torso"
 	SA.log = false
+	SA.camAim = SA.camAim or false   -- no-hook camera lock
+	SA.camHold = (SA.camHold == nil) and true or SA.camHold -- only while holding fire
 	SA.config = SA_CONFIG
 	getgenv().HairSA = SA
 
@@ -387,6 +389,27 @@ do
 		else
 			warn("[HairButton] silent aim: __namecall hook failed")
 		end
+	end
+
+	-- NO-HOOK camera aim: locks the view to the target head every frame.
+	-- Moves your real camera (not silent), but needs no hook, so it works on
+	-- executors where the metamethod hook fails. Through walls, no LOS check.
+	if not getgenv().HairCamBound then
+		local UIS = game:GetService("UserInputService")
+		local okBind = pcall(function()
+			RunService:BindToRenderStep("HairCamAim", Enum.RenderPriority.Camera.Value + 1, function()
+				local st = getgenv().HairSA
+				if not st or not st.camAim then return end
+				if st.camHold and not UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then return end
+				local okT, target = pcall(getTarget)
+				if not okT or not target then return end
+				local cam = workspace.CurrentCamera
+				if cam then
+					cam.CFrame = CFrame.new(cam.CFrame.Position, target.part.Position)
+				end
+			end)
+		end)
+		if okBind then getgenv().HairCamBound = true end
 	end
 end
 
@@ -751,6 +774,16 @@ local function buildMenu()
 		Default = false,
 		Tooltip = "Turn on, fire your gun once, read F9 console, then set SA_CONFIG in the script",
 		Callback = function(on) getgenv().HairSA.log = on end,
+	})
+	SABox:AddToggle("HairCamAim", {
+		Text = "Camera Aim (no hook)",
+		Default = false,
+		Callback = function(on) getgenv().HairSA.camAim = on end,
+	})
+	SABox:AddToggle("HairCamHold", {
+		Text = "Camera Aim only while firing",
+		Default = true,
+		Callback = function(on) getgenv().HairSA.camHold = on end,
 	})
 	SABox:AddLabel("Gun remote/args not measured.")
 	SABox:AddLabel("Auto mode or set SA_CONFIG.")
