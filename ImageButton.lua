@@ -93,7 +93,6 @@ local function hairIsEnemy(p)
 end
 getgenv().HairIsEnemy = hairIsEnemy
 getgenv().HairTeamField = function() return hairField end
-print("[HAIR] 1 team ok")
 
 getgenv().HairLogTeams = function()
 	local Players = game:GetService("Players")
@@ -144,7 +143,6 @@ local gui = Instance.new("ScreenGui")
 gui.Name = "HairButtonGui"
 gui.ResetOnSpawn = false
 gui.Parent = parent
-print("[HAIR] 2 button ok")
 
 local button = Instance.new("ImageButton")
 button.Image = imageId
@@ -448,7 +446,6 @@ pcall(function()
 		print(("[REMOTE] %d remotes under ReplicatedStorage"):format(n))
 	end
 end)
-print("[HAIR] 3 ragebot ok")
 
 local Library
 local function buildMenu()
@@ -670,7 +667,7 @@ local function buildMenu()
 	local function setVoidSafety(on)
 		if on then
 			getgenv().HairOldFPDH = getgenv().HairOldFPDH or workspace.FallenPartsDestroyHeight
-			pcall(function() workspace.FallenPartsDestroyHeight = 0 / 0 end)
+			pcall(function() workspace.FallenPartsDestroyHeight = -2e6 end) -- finite, below our clamped void (NaN here crashes mobile)
 		elseif getgenv().HairOldFPDH then
 			pcall(function() workspace.FallenPartsDestroyHeight = getgenv().HairOldFPDH end)
 		end
@@ -729,6 +726,16 @@ local function buildMenu()
 
 			setLay(lay, aaOn and aaMethod == "Spin")
 			if cf then
+				-- CRASH GUARD: coordinates past ~1e6 overflow Roblox physics into
+				-- NaN/inf and hard-crash the client (no pcall can catch that). Clamp
+				-- every teleport to a safe-but-still-unhittable range and drop NaN.
+				local MAX = 1e6
+				local function sane(x)
+					if x ~= x or x == math.huge or x == -math.huge then return 0 end
+					return math.clamp(x, -MAX, MAX)
+				end
+				local p = cf.Position
+				cf = cf - p + Vector3.new(sane(p.X), sane(p.Y), sane(p.Z))
 				root.AssemblyLinearVelocity = Vector3.zero
 				root.CFrame = cf
 			end
@@ -1065,7 +1072,6 @@ if not mok then
 	warn("[HairButton] menu failed: " .. tostring(merr))
 	Library = nil
 end
-print("[HAIR] 4 menu ok (Library=" .. tostring(Library ~= nil) .. ")")
 
 button.MouseButton1Click:Connect(function()
 	if Library then
@@ -1073,7 +1079,6 @@ button.MouseButton1Click:Connect(function()
 	end
 end)
 
-print("[HAIR] 5 before crosshair")
 -- crosshair
 task.spawn(function()
 	local ok, err = pcall(function()
