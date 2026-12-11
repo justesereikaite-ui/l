@@ -951,13 +951,3 @@ task.spawn(function()
 		warn("[HairButton] crosshair failed: " .. tostring(err))
 	end
 end)
-
--- rivals AC bypass
-task.spawn(function()
-	local ok, err = pcall(function()
-		loadstring(game:HttpGet("https://raw.githubusercontent.com/justesereikaite-ui/l/c5c338a34e27504780f71bdf78c368acec4c42da/bypass.lua"))()
-	end)
-	if not ok then
-		warn("[HairButton] bypass failed: " .. tostring(err))
-	end
-end)
