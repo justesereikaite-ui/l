@@ -599,7 +599,7 @@ local function buildMenu()
 	TPBox:AddLabel("Up: 5 studs above, on belly")
 
 	-- ===== Anti Aim (HvH) =====
-	local AA_SPIN_SPEED = 1000 -- degrees per second
+	local AA_SPIN_SPEED = 100 -- degrees per second
 	local aaMethod = "Jitter"
 	local aaConn
 	local function stopAA()
@@ -771,6 +771,102 @@ local function buildMenu()
 			Callback = function(c) setColor(slot, c) end,
 		})
 	end
+
+	-- ===== Configs: saved in "anti ware/configs" =====
+	local HttpService = game:GetService("HttpService")
+	local CFG_ROOT = "anti ware"
+	local CFG_DIR = CFG_ROOT .. "/configs"
+	local canFiles = writefile and readfile and isfolder and makefolder and listfiles and isfile
+	if canFiles then
+		if not isfolder(CFG_ROOT) then makefolder(CFG_ROOT) end
+		if not isfolder(CFG_DIR) then makefolder(CFG_DIR) end
+	end
+
+	local function listConfigs()
+		local names = {}
+		if not canFiles then return names end
+		for _, path in listfiles(CFG_DIR) do
+			local name = path:gsub("\\", "/"):match("([^/]+)%.json$")
+			if name then table.insert(names, name) end
+		end
+		table.sort(names)
+		return names
+	end
+
+	local function validName(name)
+		return type(name) == "string" and name ~= "" and #name <= 40 and not name:find("[^%w _%-]")
+	end
+
+	local function saveConfig(name)
+		if not canFiles then return false, "executor has no file functions" end
+		if not validName(name) then return false, "bad name (letters, numbers, space, _ -)" end
+		local data = { toggles = {}, options = {} }
+		for id, t in getgenv().Toggles do
+			if type(id) == "string" and id:sub(1, 4) == "Hair" then data.toggles[id] = t.Value end
+		end
+		for id, o in getgenv().Options do
+			if type(id) == "string" and id:sub(1, 4) == "Hair" and id ~= "HairCfgName" and id ~= "HairCfgList" and id ~= "HairTheme" then
+				if o.Type == "Dropdown" then
+					data.options[id] = { type = "Dropdown", value = o.Value }
+				elseif o.Type == "ColorPicker" then
+					data.options[id] = { type = "ColorPicker", value = o.Value:ToHex() }
+				end
+			end
+		end
+		writefile(CFG_DIR .. "/" .. name .. ".json", HttpService:JSONEncode(data))
+		return true
+	end
+
+	local function loadConfig(name)
+		if not canFiles then return false, "executor has no file functions" end
+		local path = CFG_DIR .. "/" .. tostring(name) .. ".json"
+		if not validName(name) or not isfile(path) then return false, "config not found" end
+		local ok, data = pcall(HttpService.JSONDecode, HttpService, readfile(path))
+		if not ok or type(data) ~= "table" then return false, "config file is broken" end
+		for id, entry in data.options or {} do
+			local o = getgenv().Options[id]
+			if o and type(entry) == "table" then
+				if entry.type == "Dropdown" and o.Type == "Dropdown" and table.find(o.Values, entry.value) then
+					o:SetValue(entry.value)
+				elseif entry.type == "ColorPicker" and o.Type == "ColorPicker" and type(entry.value) == "string" then
+					local cok, c = pcall(Color3.fromHex, entry.value)
+					if cok then o:SetValueRGB(c) end
+				end
+			end
+		end
+		-- movement switches last, so only the saved one ends up on
+		for id, v in data.toggles or {} do
+			local t = getgenv().Toggles[id]
+			if t and type(v) == "boolean" and t.Value ~= v then t:SetValue(v) end
+		end
+		return true
+	end
+
+	local CfgBox = SettingsTab:AddRightGroupbox("Configs")
+	CfgBox:AddInput("HairCfgName", { Text = "Config name", Default = "", Placeholder = "my config" })
+	CfgBox:AddDropdown("HairCfgList", { Text = "Configs", Values = listConfigs(), AllowNull = true })
+	local function refresh()
+		local list = getgenv().Options.HairCfgList
+		list:SetValues(listConfigs())
+		list:SetValue(nil)
+	end
+	CfgBox:AddButton("Create config", function()
+		local name = getgenv().Options.HairCfgName.Value
+		local ok, err = saveConfig(name)
+		if ok then refresh() Library:Notify("Created " .. name) else Library:Notify("Create failed: " .. err) end
+	end)
+	CfgBox:AddButton("Save selected", function()
+		local name = getgenv().Options.HairCfgList.Value
+		local ok, err = saveConfig(name)
+		Library:Notify(ok and ("Saved " .. name) or ("Save failed: " .. tostring(err)))
+	end)
+	CfgBox:AddButton("Load selected", function()
+		local name = getgenv().Options.HairCfgList.Value
+		local ok, err = loadConfig(name)
+		Library:Notify(ok and ("Loaded " .. name) or ("Load failed: " .. tostring(err)))
+	end)
+	CfgBox:AddButton("Refresh list", refresh)
+	if not canFiles then CfgBox:AddLabel("Executor has no file functions") end
 
 	SettingsTab:AddRightGroupbox("Menu"):AddButton("Unload", function()
 		Library:Unload()
