@@ -200,10 +200,10 @@ local function buildMenu()
 	local CombatTab = Window:AddTab("Combat")
 	local MainTab = Window:AddTab("Main")
 	local SettingsTab = Window:AddTab("Settings")
-	-- Void: hold the character far away, circling fast
-	local VOID_Y = -192827287
-	local VOID_RADIUS = 927373937377383737
-	local VOID_PERIOD = 0.2 -- seconds per full circle
+	-- Void: hold the character far up, swaying left/right
+	local VOID_Y = 102829282887
+	local VOID_SWAY = 292728373877
+	-- 0.1 ms sway is faster than any frame, so it flips side every frame
 	local RunService = game:GetService("RunService")
 	local LocalPlayer = game:GetService("Players").LocalPlayer
 	local voidConn, voidReturn
@@ -233,13 +233,13 @@ local function buildMenu()
 		voidReturn = root.CFrame
 		getgenv().HairOldFPDH = getgenv().HairOldFPDH or workspace.FallenPartsDestroyHeight
 		pcall(function() workspace.FallenPartsDestroyHeight = 0 / 0 end)
-		local t0 = os.clock()
+		local side = 1
 		voidConn = RunService.Heartbeat:Connect(function()
 			local r = rootPart()
 			if not r then return end
-			local a = ((os.clock() - t0) / VOID_PERIOD) * math.pi * 2
+			side = -side
 			r.AssemblyLinearVelocity = Vector3.zero
-			r.CFrame = CFrame.new(math.cos(a) * VOID_RADIUS, VOID_Y, math.sin(a) * VOID_RADIUS)
+			r.CFrame = CFrame.new(side * VOID_SWAY, VOID_Y, 0)
 		end)
 		return true
 	end
@@ -250,6 +250,9 @@ local function buildMenu()
 		Default = false,
 		Callback = function(on)
 			if on then
+				local ot, ct = getgenv().Toggles.HairOrbit, getgenv().Toggles.HairCounter
+				if ot and ot.Value then ot:SetValue(false) end
+				if ct and ct.Value then ct:SetValue(false) end
 				if not voidConn and not startVoid() then
 					warn("[HairButton] Void: no character")
 				end
@@ -270,7 +273,7 @@ local function buildMenu()
 
 	local menuUnloaded = false
 
-	-- ===== targeting (shared by Orbit and Void aimbot) =====
+	-- ===== targeting (used by Orbit) =====
 	local Players = game:GetService("Players")
 	local Camera = workspace.CurrentCamera
 
@@ -377,6 +380,8 @@ local function buildMenu()
 			if on then
 				local vt = getgenv().Toggles.HairVoid
 				if vt and vt.Value then vt:SetValue(false) end
+				local ct = getgenv().Toggles.HairCounter
+				if ct and ct.Value then ct:SetValue(false) end
 				startOrbit()
 			else
 				stopOrbit()
@@ -394,34 +399,68 @@ local function buildMenu()
 		end
 	end)
 
-	-- ===== Void aimbot =====
-	local AIM_BIND = "HairVoidAim"
-	HvHBox:AddToggle("HairVoidAim", {
-		Text = "Aimbot head (while Void)",
-		Default = true,
+	-- ===== Y Counter: X 73, Z 7, Y from 5000, +1000 every 0.8 ms =====
+	local COUNTER_X, COUNTER_Z = 73, 7
+	local COUNTER_START_Y = 5000
+	local COUNTER_STEP = 1000
+	local COUNTER_INTERVAL = 0.0008
+	local counterConn, counterReturn
+
+	local function stopCounter()
+		if counterConn then
+			counterConn:Disconnect()
+			counterConn = nil
+		end
+		local root = rootPart()
+		if root and counterReturn then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.CFrame = counterReturn
+		end
+		counterReturn = nil
+	end
+
+	local function startCounter()
+		local root = rootPart()
+		if not root then return false end
+		counterReturn = root.CFrame
+		local y, acc = COUNTER_START_Y, 0
+		counterConn = RunService.Heartbeat:Connect(function(dt)
+			local r = rootPart()
+			if not r then return end
+			acc += dt
+			local steps = acc // COUNTER_INTERVAL
+			acc -= steps * COUNTER_INTERVAL
+			y += steps * COUNTER_STEP
+			r.AssemblyLinearVelocity = Vector3.zero
+			r.CFrame = CFrame.new(COUNTER_X, y, COUNTER_Z)
+		end)
+		return true
+	end
+
+	HvHBox:AddToggle("HairCounter", {
+		Text = "Y Counter",
+		Default = false,
+		Callback = function(on)
+			if on then
+				local vt, ot = getgenv().Toggles.HairVoid, getgenv().Toggles.HairOrbit
+				if vt and vt.Value then vt:SetValue(false) end
+				if ot and ot.Value then ot:SetValue(false) end
+				if not counterConn and not startCounter() then
+					warn("[HairButton] Y Counter: no character")
+				end
+			else
+				stopCounter()
+			end
+		end,
 	})
-	RunService:BindToRenderStep(AIM_BIND, Enum.RenderPriority.Camera.Value + 1, function()
-		local vt, at = getgenv().Toggles.HairVoid, getgenv().Toggles.HairVoidAim
-		if not (vt and vt.Value and at and at.Value and voidReturn) then return end
-		local _, _, head = nearestEnemy(voidReturn.Position)
-		if not head then return end
-		Camera = workspace.CurrentCamera
-		local camPos = Camera.CFrame.Position
-		Camera.CFrame = CFrame.lookAt(camPos, head.Position) -- instant snap
-	end)
 
 	Library:OnUnload(function()
 		menuUnloaded = true
 		stopVoid()
 		stopOrbit()
-		pcall(RunService.UnbindFromRenderStep, RunService, AIM_BIND)
+		stopCounter()
 	end)
 
-	-- Void and Orbit both move the character; turning Void on turns Orbit off
-	getgenv().Toggles.HairVoid:OnChanged(function(on)
-		local ot = getgenv().Toggles.HairOrbit
-		if on and ot and ot.Value then ot:SetValue(false) end
-	end)
 
 	MainTab:AddLeftGroupbox("Main"):AddLabel("Empty")
 
