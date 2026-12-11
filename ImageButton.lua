@@ -588,16 +588,27 @@ local function buildMenu()
 	local HttpService = game:GetService("HttpService")
 	local CFG_ROOT = "anti ware"
 	local CFG_DIR = CFG_ROOT .. "/configs"
-	local canFiles = writefile and readfile and isfolder and makefolder and listfiles and isfile
-	if canFiles then
-		if not isfolder(CFG_ROOT) then makefolder(CFG_ROOT) end
-		if not isfolder(CFG_DIR) then makefolder(CFG_DIR) end
+	-- paths are relative to the executor's workspace folder (Delta: Delta/Workspace, others: workspace)
+	local canFiles = writefile and readfile and listfiles and isfile
+	local function ensureFolder(path)
+		local exists = false
+		if isfolder then
+			local ok, r = pcall(isfolder, path)
+			exists = ok and r
+		end
+		if not exists and makefolder then
+			pcall(makefolder, path)
+		end
 	end
+	ensureFolder(CFG_ROOT)
+	ensureFolder(CFG_DIR)
 
 	local function listConfigs()
 		local names = {}
 		if not canFiles then return names end
-		for _, path in listfiles(CFG_DIR) do
+		local ok, files = pcall(listfiles, CFG_DIR)
+		if not ok or type(files) ~= "table" then return names end
+		for _, path in files do
 			local name = path:gsub("\\", "/"):match("([^/]+)%.json$")
 			if name then table.insert(names, name) end
 		end
@@ -625,7 +636,10 @@ local function buildMenu()
 				end
 			end
 		end
-		writefile(CFG_DIR .. "/" .. name .. ".json", HttpService:JSONEncode(data))
+		ensureFolder(CFG_ROOT)
+		ensureFolder(CFG_DIR)
+		local ok, err = pcall(writefile, CFG_DIR .. "/" .. name .. ".json", HttpService:JSONEncode(data))
+		if not ok then return false, tostring(err) end
 		return true
 	end
 
