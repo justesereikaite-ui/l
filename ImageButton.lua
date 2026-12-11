@@ -200,90 +200,25 @@ local function buildMenu()
 	local CombatTab = Window:AddTab("Combat")
 	local MainTab = Window:AddTab("Main")
 	local SettingsTab = Window:AddTab("Settings")
-	-- only one of these may move the character at a time
-	local MOVE_IDS = { "HairVoid", "HairUV", "HairOrbit", "HairCounter", "HairTP", "HairAA", "HairNebu" }
-	local function exclusive(me)
-		for _, id in MOVE_IDS do
-			local t = getgenv().Toggles[id]
-			if id ~= me and t and t.Value then t:SetValue(false) end
-		end
-	end
-
-	-- Void: hold the character far up, swaying left/right
-	local VOID_Y = 102829282887
-	local VOID_SWAY = 292728373877
-	-- 0.1 ms sway is faster than any frame, so it flips side every frame
 	local RunService = game:GetService("RunService")
-	local LocalPlayer = game:GetService("Players").LocalPlayer
-	local voidConn, voidReturn
+	local Players = game:GetService("Players")
+	local LocalPlayer = Players.LocalPlayer
+	local menuUnloaded = false
 
 	local function rootPart()
 		local char = LocalPlayer.Character
 		return char and char:FindFirstChild("HumanoidRootPart")
 	end
-
-	local function stopVoid()
-		if voidConn then
-			voidConn:Disconnect()
-			voidConn = nil
-		end
-		local root = rootPart()
-		if root and voidReturn then
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.CFrame = voidReturn
-		end
-		voidReturn = nil
-		workspace.FallenPartsDestroyHeight = getgenv().HairOldFPDH or workspace.FallenPartsDestroyHeight
+	local function humanoid()
+		local char = LocalPlayer.Character
+		return char and char:FindFirstChildOfClass("Humanoid")
+	end
+	local function inMatch()
+		local hum = humanoid()
+		return rootPart() ~= nil and hum ~= nil and hum.Health > 0
 	end
 
-	local function startVoid()
-		local root = rootPart()
-		if not root then return false end
-		voidReturn = root.CFrame
-		getgenv().HairOldFPDH = getgenv().HairOldFPDH or workspace.FallenPartsDestroyHeight
-		pcall(function() workspace.FallenPartsDestroyHeight = 0 / 0 end)
-		local side = 1
-		voidConn = RunService.Heartbeat:Connect(function()
-			local r = rootPart()
-			if not r then return end
-			side = -side
-			r.AssemblyLinearVelocity = Vector3.zero
-			r.CFrame = CFrame.new(side * VOID_SWAY, VOID_Y, 0)
-		end)
-		return true
-	end
-
-	local HvHBox = HvHTab:AddLeftGroupbox("HvH")
-	HvHBox:AddToggle("HairVoid", {
-		Text = "Void",
-		Default = false,
-		Callback = function(on)
-			if on then
-				exclusive("HairVoid")
-				if not voidConn and not startVoid() then
-					warn("[HairButton] Void: no character")
-				end
-			else
-				stopVoid()
-			end
-		end,
-	})
-	LocalPlayer.CharacterAdded:Connect(function()
-		if voidConn then
-			voidConn:Disconnect()
-			voidConn = nil
-			voidReturn = nil
-			task.wait(0.5)
-			if getgenv().Toggles.HairVoid and getgenv().Toggles.HairVoid.Value then startVoid() end
-		end
-	end)
-
-	local menuUnloaded = false
-
-	-- ===== targeting (used by Orbit) =====
-	local Players = game:GetService("Players")
-	local Camera = workspace.CurrentCamera
-
+	-- ===== targeting =====
 	-- Team check: uses Roblox Teams when both players have one.
 	-- Rivals' own team marking is NOT measured; if no Team is set, everyone counts as enemy.
 	local function isEnemy(p)
@@ -293,105 +228,275 @@ local function buildMenu()
 		end
 		return true
 	end
-
-	local function aliveParts(p)
+	local function aliveRoot(p)
 		local char = p.Character
 		if not char then return end
 		local hum = char:FindFirstChildOfClass("Humanoid")
 		local root = char:FindFirstChild("HumanoidRootPart")
 		if not hum or not root or hum.Health <= 0 then return end
-		return root, char:FindFirstChild("Head") or root
+		return root
 	end
-
 	local function nearestEnemy(fromPos)
-		local best, bestRoot, bestHead, bestDist
+		local best, bestRoot, bestDist
 		for _, p in Players:GetPlayers() do
 			if isEnemy(p) then
-				local root, head = aliveParts(p)
+				local root = aliveRoot(p)
 				if root then
 					local d = (root.Position - fromPos).Magnitude
 					if d == d and (not bestDist or d < bestDist) then
-						best, bestRoot, bestHead, bestDist = p, root, head, d
+						best, bestRoot, bestDist = p, root, d
 					end
 				end
 			end
 		end
-		return best, bestRoot, bestHead
+		return best, bestRoot
+	end
+	-- keeps the same target while it is a living enemy, else picks the nearest
+	local function trackTarget(state, fromPos)
+		if state.target then
+			local r = aliveRoot(state.target)
+			if r and isEnemy(state.target) then return r, false end
+		end
+		local p, r = nearestEnemy(fromPos)
+		state.target = p
+		return r, true
 	end
 
-	local function inMatch()
-		local root = rootPart()
-		local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-		return root ~= nil and hum ~= nil and hum.Health > 0
+	local BELLY = CFrame.Angles(-math.pi / 2, 0, 0) -- front faces the ground
+	local function yawOf(cf)
+		local lv = cf.LookVector
+		return math.atan2(-lv.X, -lv.Z)
 	end
 
-	-- ===== Orbit =====
+	-- ===== position modes =====
+	-- Each mode: start() resets its state, step(dt, root) returns CFrame[, layDown] or nil (nothing to do).
+	-- Every active mode is stepped every frame; when several are on, the frames rotate between them.
 	local ORBIT = {
 		Circle = { radius = 5, height = 0, speed = 100 }, -- speed in studs/second along the circle
 		Up = { radius = 2, height = 5, speed = 20 },
 	}
-	local orbitMethod = "Circle"
-	local orbitConn, orbitAngle, orbitTarget
+	local orbitMethod, tpMethod = "Circle", "Behind"
 
-	local function stopOrbit()
-		if orbitConn then
-			orbitConn:Disconnect()
-			orbitConn = nil
+	local MODES = {
+		HairVoid = { -- Y 102829282887, sways left/right 292728373877 (flips every frame)
+			void = true,
+			start = function(s) s.side = 1 end,
+			step = function(s)
+				s.side = -s.side
+				return CFrame.new(s.side * 292728373877, 102829282887, 0)
+			end,
+		},
+		HairUV = { -- Y 29287282828292872927282728, sways up/down 28272828272828283722872 (flips every frame)
+			void = true,
+			start = function(s) s.side = 1 end,
+			step = function(s)
+				s.side = -s.side
+				return CFrame.new(0, 29287282828292872927282728 + s.side * 28272828272828283722872, 0)
+			end,
+		},
+		HairCounter = { -- X 73, Z 7, Y from 10000, +1000 every 0.9 ms
+			start = function(s) s.y, s.acc = 10000, 0 end,
+			step = function(s, dt)
+				s.acc += dt
+				local n = s.acc // 0.0009
+				s.acc -= n * 0.0009
+				s.y += n * 1000
+				return CFrame.new(73, s.y, 7)
+			end,
+		},
+		HairNebu = { -- Y from 10000, +1000 every 0.9 ms, Z -91 plus +3 -1 +4 -3 +6 repeating (0.4 s each)
+			start = function(s, root) s.x, s.y, s.acc, s.t = root.Position.X, 10000, 0, 0 end,
+			step = function(s, dt)
+				local pattern = { 3, -1, 4, -3, 6 }
+				s.acc += dt
+				s.t += dt
+				local n = s.acc // 0.0009
+				s.acc -= n * 0.0009
+				s.y += n * 1000
+				local i = math.floor(s.t / 0.4) % #pattern + 1
+				return CFrame.new(s.x, s.y, -91 + pattern[i])
+			end,
+		},
+		HairOrbit = {
+			start = function(s) s.target = nil end,
+			step = function(s, dt, root)
+				if not inMatch() then return end
+				local tRoot, fresh = trackTarget(s, root.Position)
+				if not tRoot then return end
+				if fresh or not s.angle then
+					local back = -tRoot.CFrame.LookVector -- start behind the enemy
+					s.angle = math.atan2(back.Z, back.X)
+				end
+				local cfg = ORBIT[orbitMethod]
+				s.angle += (cfg.speed / cfg.radius) * dt
+				local c = tRoot.Position
+				local pos = c + Vector3.new(math.cos(s.angle) * cfg.radius, cfg.height, math.sin(s.angle) * cfg.radius)
+				if cfg.height > 0 then
+					return CFrame.lookAt(pos, Vector3.new(c.X, pos.Y, c.Z))
+				end
+				return CFrame.lookAt(pos, c)
+			end,
+		},
+		HairTP = {
+			start = function(s) s.target = nil end,
+			step = function(s, _, root)
+				if not inMatch() then return end
+				local tRoot = trackTarget(s, root.Position)
+				if not tRoot then return end
+				local ecf = tRoot.CFrame
+				if tpMethod == "Behind" then
+					return ecf * CFrame.new(0, 0, 5)
+				elseif tpMethod == "Under" then
+					return ecf * CFrame.new(0, -2, 0)
+				end
+				return CFrame.new(ecf.Position + Vector3.new(0, 5, 0)) * CFrame.Angles(0, yawOf(ecf), 0) * BELLY, true
+			end,
+		},
+	}
+	local MODE_ORDER = { "HairVoid", "HairUV", "HairCounter", "HairNebu", "HairOrbit", "HairTP" }
+	local active, states = {}, {}
+
+	-- ===== Anti Aim (rotation, combines with any position mode) =====
+	local AA_SPIN_SPEED = 100 -- degrees per second
+	local aaMethod, aaOn, spinYaw = "Jitter", false, 0
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+	-- ===== character state shared by all modes =====
+	local home -- where to return when the last position mode turns off
+	local savedHum
+	local function setLay(on, spinning)
+		local hum = humanoid()
+		if not hum then return end
+		if (on or spinning) and not (savedHum and savedHum.hum == hum) then
+			savedHum = { hum = hum, ps = hum.PlatformStand, ar = hum.AutoRotate }
 		end
-		orbitTarget = nil
+		if on then
+			hum.PlatformStand = true
+			hum.AutoRotate = false
+		elseif spinning then
+			hum.PlatformStand = savedHum.ps
+			hum.AutoRotate = false
+		elseif savedHum and savedHum.hum == hum then
+			hum.PlatformStand = savedHum.ps
+			hum.AutoRotate = savedHum.ar
+			savedHum = nil
+		end
+	end
+	local function setVoidSafety(on)
+		if on then
+			getgenv().HairOldFPDH = getgenv().HairOldFPDH or workspace.FallenPartsDestroyHeight
+			pcall(function() workspace.FallenPartsDestroyHeight = 0 / 0 end)
+		elseif getgenv().HairOldFPDH then
+			pcall(function() workspace.FallenPartsDestroyHeight = getgenv().HairOldFPDH end)
+		end
 	end
 
-	local function startOrbit()
-		stopOrbit()
-		orbitConn = RunService.Heartbeat:Connect(function(dt)
-			local me = rootPart()
-			if not me or not inMatch() then return end
-			local tRoot
-			if orbitTarget then
-				tRoot = aliveParts(orbitTarget)
-				if not tRoot or not isEnemy(orbitTarget) then orbitTarget = nil end
-			end
-			if not orbitTarget then
-				orbitTarget, tRoot = nearestEnemy(me.Position)
-				if not orbitTarget then return end
-				-- start behind the enemy: their back is +Z in their CFrame
-				local back = tRoot.CFrame.LookVector * -1
-				orbitAngle = math.atan2(back.Z, back.X)
-			end
-			local cfg = ORBIT[orbitMethod]
-			orbitAngle += (cfg.speed / cfg.radius) * dt
-			local center = tRoot.Position
-			local pos = center + Vector3.new(math.cos(orbitAngle) * cfg.radius, cfg.height, math.sin(orbitAngle) * cfg.radius)
-			me.AssemblyLinearVelocity = Vector3.zero
-			if cfg.height > 0 then
-				me.CFrame = CFrame.lookAt(pos, Vector3.new(center.X, pos.Y, center.Z))
-			else
-				me.CFrame = CFrame.lookAt(pos, center)
-			end
-		end)
+	local function anyPosition()
+		for _, id in MODE_ORDER do
+			if active[id] then return true end
+		end
+		return false
 	end
+	local function refreshVoidSafety()
+		setVoidSafety(active.HairVoid or active.HairUV)
+	end
+
+	local frame = 0
+	local driver = RunService.Heartbeat:Connect(function(dt)
+		local root = rootPart()
+		if not root then return end
+		frame += 1
+
+		local results = {}
+		for _, id in MODE_ORDER do
+			if active[id] then
+				local cf, lay = MODES[id].step(states[id], dt, root)
+				if cf then table.insert(results, { cf = cf, lay = lay }) end
+			end
+		end
+
+		local pick = #results > 0 and results[frame % #results + 1] or nil
+		local cf = pick and pick.cf
+		local lay = pick and pick.lay or false
+
+		if aaOn then
+			local pos = cf and cf.Position or root.Position
+			if aaMethod == "Spin" then
+				spinYaw = (spinYaw + math.rad(AA_SPIN_SPEED) * dt) % (math.pi * 2)
+				cf = CFrame.new(pos) * CFrame.Angles(0, spinYaw, 0)
+			else -- Jitter: on belly, random direction; on the ground when there is ground below
+				if not pick then
+					rayParams.FilterDescendantsInstances = { LocalPlayer.Character }
+					local hit = workspace:Raycast(pos, Vector3.new(0, -10, 0), rayParams)
+					if hit then pos = hit.Position + Vector3.new(0, 0.6, 0) end
+				end
+				cf = CFrame.new(pos) * CFrame.Angles(0, math.rad(math.random(0, 359)), 0) * BELLY
+				lay = true
+			end
+		end
+
+		setLay(lay, aaOn and aaMethod == "Spin")
+		if cf then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.CFrame = cf
+		end
+	end)
+
+	local function setMode(id, on)
+		local root = rootPart()
+		if on then
+			if active[id] then return end
+			if not anyPosition() then home = root and root.CFrame end
+			states[id] = {}
+			MODES[id].start(states[id], root or { Position = Vector3.zero })
+			active[id] = true
+		else
+			if not active[id] then return end
+			active[id] = nil
+			states[id] = nil
+			if not anyPosition() and home then
+				if root then
+					root.AssemblyLinearVelocity = Vector3.zero
+					root.CFrame = home
+				end
+				home = nil
+			end
+		end
+		refreshVoidSafety()
+	end
+
+	LocalPlayer.CharacterAdded:Connect(function()
+		home = nil
+		savedHum = nil
+		task.wait(0.5)
+		local root = rootPart()
+		if root and anyPosition() then home = root.CFrame end
+	end)
+
+	-- ===== UI =====
+	local function modeToggle(box, id, text)
+		box:AddToggle(id, {
+			Text = text,
+			Default = false,
+			Callback = function(on) setMode(id, on) end,
+		})
+	end
+
+	local HvHBox = HvHTab:AddLeftGroupbox("HvH")
+	modeToggle(HvHBox, "HairVoid", "Void")
+	modeToggle(HvHBox, "HairUV", "Unhittable Void")
+	modeToggle(HvHBox, "HairCounter", "UE Counter")
+	modeToggle(HvHBox, "HairNebu", "Nebu Counter")
 
 	local CombatBox = CombatTab:AddLeftGroupbox("Orbit")
 	CombatBox:AddDropdown("HairOrbitMethod", {
 		Text = "Method",
 		Values = { "Circle", "Up" },
 		Default = 1,
-		Callback = function(v)
-			if ORBIT[v] then orbitMethod = v end
-		end,
+		Callback = function(v) if ORBIT[v] then orbitMethod = v end end,
 	})
-	CombatBox:AddToggle("HairOrbit", {
-		Text = "Orbit enemy",
-		Default = false,
-		Callback = function(on)
-			if on then
-				exclusive("HairOrbit")
-				startOrbit()
-			else
-				stopOrbit()
-			end
-		end,
-	})
+	modeToggle(CombatBox, "HairOrbit", "Orbit enemy")
 	CombatBox:AddLabel("Circle: 5 studs behind, 100 speed")
 	CombatBox:AddLabel("Up: 5 studs above, 2 stud sway, 20 speed")
 	local teamLabel = CombatBox:AddLabel("Teams: -")
@@ -403,178 +508,6 @@ local function buildMenu()
 		end
 	end)
 
-	-- ===== UE Counter: X 73, Z 7, Y from 10000, +1000 every 0.9 ms =====
-	local COUNTER_X, COUNTER_Z = 73, 7
-	local COUNTER_START_Y = 10000
-	local COUNTER_STEP = 1000
-	local COUNTER_INTERVAL = 0.0009
-	local counterConn, counterReturn
-
-	local function stopCounter()
-		if counterConn then
-			counterConn:Disconnect()
-			counterConn = nil
-		end
-		local root = rootPart()
-		if root and counterReturn then
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.CFrame = counterReturn
-		end
-		counterReturn = nil
-	end
-
-	local function startCounter()
-		local root = rootPart()
-		if not root then return false end
-		counterReturn = root.CFrame
-		local y, acc = COUNTER_START_Y, 0
-		counterConn = RunService.Heartbeat:Connect(function(dt)
-			local r = rootPart()
-			if not r then return end
-			acc += dt
-			local steps = acc // COUNTER_INTERVAL
-			acc -= steps * COUNTER_INTERVAL
-			y += steps * COUNTER_STEP
-			r.AssemblyLinearVelocity = Vector3.zero
-			r.CFrame = CFrame.new(COUNTER_X, y, COUNTER_Z)
-		end)
-		return true
-	end
-
-	-- ===== Unhittable Void: Y 29287282828292872927282728, sway up/down 28272828272828283722872 =====
-	local UV_Y = 29287282828292872927282728
-	local UV_SWAY = 28272828272828283722872
-	local uvConn, uvReturn
-
-	local function stopUV()
-		if uvConn then
-			uvConn:Disconnect()
-			uvConn = nil
-		end
-		local root = rootPart()
-		if root and uvReturn then
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.CFrame = uvReturn
-		end
-		uvReturn = nil
-		workspace.FallenPartsDestroyHeight = getgenv().HairOldFPDH or workspace.FallenPartsDestroyHeight
-	end
-
-	local function startUV()
-		local root = rootPart()
-		if not root then return false end
-		uvReturn = root.CFrame
-		getgenv().HairOldFPDH = getgenv().HairOldFPDH or workspace.FallenPartsDestroyHeight
-		pcall(function() workspace.FallenPartsDestroyHeight = 0 / 0 end)
-		local side = 1
-		-- 0.1 ms is faster than any frame, so it flips up/down every frame
-		uvConn = RunService.Heartbeat:Connect(function()
-			local r = rootPart()
-			if not r then return end
-			side = -side
-			r.AssemblyLinearVelocity = Vector3.zero
-			r.CFrame = CFrame.new(0, UV_Y + side * UV_SWAY, 0)
-		end)
-		return true
-	end
-
-	HvHBox:AddToggle("HairUV", {
-		Text = "Unhittable Void",
-		Default = false,
-		Callback = function(on)
-			if on then
-				exclusive("HairUV")
-				if not uvConn and not startUV() then
-					warn("[HairButton] Unhittable Void: no character")
-				end
-			else
-				stopUV()
-			end
-		end,
-	})
-
-	HvHBox:AddToggle("HairCounter", {
-		Text = "UE Counter",
-		Default = false,
-		Callback = function(on)
-			if on then
-				exclusive("HairCounter")
-				if not counterConn and not startCounter() then
-					warn("[HairButton] UE Counter: no character")
-				end
-			else
-				stopCounter()
-			end
-		end,
-	})
-
-	-- ===== shared helpers for TP / Anti Aim / Nebu =====
-	local function humanoid()
-		local char = LocalPlayer.Character
-		return char and char:FindFirstChildOfClass("Humanoid")
-	end
-	local BELLY = CFrame.Angles(-math.pi / 2, 0, 0) -- front faces the ground
-	local function yawOf(cf)
-		local lv = cf.LookVector
-		return math.atan2(-lv.X, -lv.Z)
-	end
-	local savedHum = {}
-	local function layDown(on)
-		local hum = humanoid()
-		if not hum then return end
-		if on then
-			if savedHum.hum ~= hum then
-				savedHum = { hum = hum, ps = hum.PlatformStand, ar = hum.AutoRotate }
-			end
-			hum.PlatformStand = true
-			hum.AutoRotate = false
-		elseif savedHum.hum == hum then
-			hum.PlatformStand = savedHum.ps
-			hum.AutoRotate = savedHum.ar
-			savedHum = {}
-		end
-	end
-
-	-- ===== TP to enemy (Combat) =====
-	local tpMethod = "Behind"
-	local tpConn, tpTarget
-	local function stopTP()
-		if tpConn then
-			tpConn:Disconnect()
-			tpConn = nil
-		end
-		tpTarget = nil
-		layDown(false)
-	end
-	local function startTP()
-		stopTP()
-		tpConn = RunService.Heartbeat:Connect(function()
-			local me = rootPart()
-			if not me or not inMatch() then return end
-			local tRoot
-			if tpTarget then
-				tRoot = aliveParts(tpTarget)
-				if not tRoot or not isEnemy(tpTarget) then tpTarget = nil end
-			end
-			if not tpTarget then
-				tpTarget, tRoot = nearestEnemy(me.Position)
-				if not tpTarget then return end
-			end
-			local ecf = tRoot.CFrame
-			me.AssemblyLinearVelocity = Vector3.zero
-			if tpMethod == "Behind" then
-				layDown(false)
-				me.CFrame = ecf * CFrame.new(0, 0, 5)
-			elseif tpMethod == "Under" then
-				layDown(false)
-				me.CFrame = ecf * CFrame.new(0, -2, 0)
-			else -- Up
-				layDown(true)
-				me.CFrame = CFrame.new(ecf.Position + Vector3.new(0, 5, 0)) * CFrame.Angles(0, yawOf(ecf), 0) * BELLY
-			end
-		end)
-	end
-
 	local TPBox = CombatTab:AddRightGroupbox("TP")
 	TPBox:AddDropdown("HairTPMethod", {
 		Text = "Method",
@@ -582,155 +515,34 @@ local function buildMenu()
 		Default = 1,
 		Callback = function(v) tpMethod = v end,
 	})
-	TPBox:AddToggle("HairTP", {
-		Text = "TP to enemy",
-		Default = false,
-		Callback = function(on)
-			if on then
-				exclusive("HairTP")
-				startTP()
-			else
-				stopTP()
-			end
-		end,
-	})
+	modeToggle(TPBox, "HairTP", "TP to enemy")
 	TPBox:AddLabel("Behind: 5 studs behind back")
 	TPBox:AddLabel("Under: 2 studs under")
 	TPBox:AddLabel("Up: 5 studs above, on belly")
-
-	-- ===== Anti Aim (HvH) =====
-	local AA_SPIN_SPEED = 100 -- degrees per second
-	local aaMethod = "Jitter"
-	local aaConn
-	local function stopAA()
-		if aaConn then
-			aaConn:Disconnect()
-			aaConn = nil
-		end
-		layDown(false)
-	end
-	local function startAA()
-		stopAA()
-		local spinYaw = 0
-		local rayParams = RaycastParams.new()
-		rayParams.FilterType = Enum.RaycastFilterType.Exclude
-		aaConn = RunService.Heartbeat:Connect(function(dt)
-			local me = rootPart()
-			if not me then return end
-			if aaMethod == "Spin" then
-				layDown(false)
-				local hum = humanoid()
-				if hum then hum.AutoRotate = false end
-				spinYaw = (spinYaw + math.rad(AA_SPIN_SPEED) * dt) % (math.pi * 2)
-				me.CFrame = CFrame.new(me.Position) * CFrame.Angles(0, spinYaw, 0)
-			else -- Jitter: on belly, on the ground if there is ground below, else where you are
-				layDown(true)
-				rayParams.FilterDescendantsInstances = { LocalPlayer.Character }
-				local pos = me.Position
-				local hit = workspace:Raycast(pos, Vector3.new(0, -10, 0), rayParams)
-				if hit then pos = hit.Position + Vector3.new(0, 0.6, 0) end
-				local yaw = math.rad(math.random(0, 359))
-				me.AssemblyLinearVelocity = Vector3.zero
-				me.CFrame = CFrame.new(pos) * CFrame.Angles(0, yaw, 0) * BELLY
-			end
-		end)
-	end
 
 	local AABox = HvHTab:AddRightGroupbox("Anti Aim")
 	AABox:AddDropdown("HairAAMethod", {
 		Text = "Method",
 		Values = { "Jitter", "Spin" },
 		Default = 1,
-		Callback = function(v)
-			aaMethod = v
-			if v ~= "Spin" then
-				local hum = humanoid()
-				if hum and savedHum.hum ~= hum then hum.AutoRotate = true end
-			end
-		end,
+		Callback = function(v) aaMethod = v end,
 	})
 	AABox:AddToggle("HairAA", {
 		Text = "Anti Aim",
 		Default = false,
-		Callback = function(on)
-			if on then
-				exclusive("HairAA")
-				startAA()
-			else
-				stopAA()
-				local hum = humanoid()
-				if hum then hum.AutoRotate = true end
-			end
-		end,
+		Callback = function(on) aaOn = on end,
 	})
-
-	-- ===== Nebu Counter (HvH) =====
-	-- Y from 10000, +1000 every 0.9 ms, Z = -91 plus a repeating +3 -1 +4 -3 +6 pattern (0.4 s per step)
-	local NEBU_START_Y = 10000
-	local NEBU_STEP = 1000
-	local NEBU_INTERVAL = 0.0009
-	local NEBU_Z = -91
-	local NEBU_PATTERN = { 3, -1, 4, -3, 6 }
-	local NEBU_PATTERN_STEP = 0.4
-	local nebuConn, nebuReturn
-	local function stopNebu()
-		if nebuConn then
-			nebuConn:Disconnect()
-			nebuConn = nil
-		end
-		local root = rootPart()
-		if root and nebuReturn then
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.CFrame = nebuReturn
-		end
-		nebuReturn = nil
-	end
-	local function startNebu()
-		local root = rootPart()
-		if not root then return false end
-		nebuReturn = root.CFrame
-		local x = root.Position.X
-		local y, acc, t = NEBU_START_Y, 0, 0
-		nebuConn = RunService.Heartbeat:Connect(function(dt)
-			local r = rootPart()
-			if not r then return end
-			acc += dt
-			t += dt
-			local steps = acc // NEBU_INTERVAL
-			acc -= steps * NEBU_INTERVAL
-			y += steps * NEBU_STEP
-			local i = math.floor(t / NEBU_PATTERN_STEP) % #NEBU_PATTERN + 1
-			r.AssemblyLinearVelocity = Vector3.zero
-			r.CFrame = CFrame.new(x, y, NEBU_Z + NEBU_PATTERN[i])
-		end)
-		return true
-	end
-	HvHBox:AddToggle("HairNebu", {
-		Text = "Nebu Counter",
-		Default = false,
-		Callback = function(on)
-			if on then
-				exclusive("HairNebu")
-				if not nebuConn and not startNebu() then
-					warn("[HairButton] Nebu Counter: no character")
-				end
-			else
-				stopNebu()
-			end
-		end,
-	})
+	HvHBox:AddLabel("All switches can be on together;")
+	HvHBox:AddLabel("position modes take turns each frame")
 
 	Library:OnUnload(function()
 		menuUnloaded = true
-		stopVoid()
-		stopOrbit()
-		stopCounter()
-		stopUV()
-		stopTP()
-		stopAA()
-		stopNebu()
+		aaOn = false
+		for _, id in MODE_ORDER do setMode(id, false) end
+		driver:Disconnect()
+		setLay(false, false)
+		setVoidSafety(false)
 	end)
-
 
 	MainTab:AddLeftGroupbox("Main"):AddLabel("Empty")
 
