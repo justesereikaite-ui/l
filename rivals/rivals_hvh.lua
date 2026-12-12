@@ -99,7 +99,7 @@ ThemeManager.DefaultTheme = "Halloween"
 
 local Window = Library:CreateWindow({
     Title = "Rivals | Halloween", Center = true, AutoShow = true,
-    Size = UDim2.fromOffset(440, 360), TabPadding = 4, MenuFadeTime = 0.15,
+    Size = UDim2.fromOffset(600, 470), TabPadding = 6, MenuFadeTime = 0.2,
 })
 local Tabs = {
     HvH      = Window:AddTab("HvH"),
@@ -179,18 +179,22 @@ local function setExclusive(name, on)
     end
 end
 
+local function notifyMode(label, on)
+    Library:Notify(label .. (on and "  ON" or "  OFF"), 1.5)
+end
+
 -- ===== UI =====
 Tabs.Combat:AddLeftGroupbox("Combat"):AddLabel("Empty: no combat features\nwere requested yet.", true)
 
 local VoidBox = Tabs.HvH:AddLeftGroupbox("Void")
 VoidBox:AddToggle("VoidToggle", { Text = "Void", Default = false,
     Tooltip = "TP to Y -999877627, sways left/right 98288278 studs",
-    Callback = function(v) playClick() setExclusive("VoidToggle", v) end })
+    Callback = function(v) playClick() notifyMode("Void", v) setExclusive("VoidToggle", v) end })
 VoidBox:AddLabel("TP deep under the map and\nshake left/right nonstop.", true)
 VoidBox:AddDivider()
 VoidBox:AddToggle("UnhittableToggle", { Text = "Unhittable Void", Default = false,
     Tooltip = "TP to X=Y=Z 9.28e22, spins in giant circles",
-    Callback = function(v) playClick() setExclusive("UnhittableToggle", v) end })
+    Callback = function(v) playClick() notifyMode("Unhittable Void", v) setExclusive("UnhittableToggle", v) end })
 VoidBox:AddLabel("TP super far away (x,y,z same)\nand spin in huge circles.", true)
 VoidBox:AddDivider()
 VoidBox:AddLabel("Turning a mode off puts you\nback where you started.", true)
@@ -200,7 +204,7 @@ OrbitBox:AddDropdown("OrbitMethod", { Text = "Method", Values = { "Circle", "Rou
     Tooltip = "Circle = behind enemy 5 studs, Round = above enemy 5 studs" })
 OrbitBox:AddToggle("OrbitToggle", { Text = "Orbit", Default = false,
     Tooltip = "Spins around the nearest enemy (not teammates)",
-    Callback = function(v) playClick() setExclusive("OrbitToggle", v) end })
+    Callback = function(v) playClick() notifyMode("Orbit", v) setExclusive("OrbitToggle", v) end })
 OrbitBox:AddLabel("Circle: 5 studs behind enemy,\nspins around them fast.\nRound: 5 studs above enemy,\nspins 2-stud circles.", true)
 
 local TpBox = Tabs.HvH:AddRightGroupbox("Teleport")
@@ -208,7 +212,7 @@ TpBox:AddDropdown("TpMethod", { Text = "Method", Values = { "Behind", "Under", "
     Tooltip = "Behind = 5 studs behind back, Under/Up = 2 studs, lying on belly" })
 TpBox:AddToggle("TpToggle", { Text = "TP", Default = false,
     Tooltip = "Sticks to the nearest enemy (not teammates)",
-    Callback = function(v) playClick() setExclusive("TpToggle", v) end })
+    Callback = function(v) playClick() notifyMode("TP", v) setExclusive("TpToggle", v) end })
 TpBox:AddLabel("Behind: stick 5 studs behind\nenemy's back.\nUnder: 2 studs under, belly.\nUp: 2 studs above, belly.", true)
 
 local MenuBox = Tabs.Settings:AddLeftGroupbox("Menu")
@@ -230,7 +234,7 @@ local gui = Instance.new("ScreenGui")
 gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.DisplayOrder = "RivalsMenuButton", false, true, 999
 gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
 
-local BTN = 64
+local BTN = 78
 local btn = Instance.new("ImageButton")
 btn.Size, btn.AnchorPoint = UDim2.fromOffset(BTN, BTN), Vector2.new(1, 0.5)
 btn.Position = UDim2.new(1, -14, 0.5, 0)
@@ -239,7 +243,7 @@ btn.AutoButtonColor = false
 btn.ScaleType = Enum.ScaleType.Fit
 btn.Image = ButtonImage or ""
 btn.Parent = gui
-Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 14)
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 18)
 local stroke = Instance.new("UIStroke", btn)
 stroke.Thickness = 2
 stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -285,13 +289,64 @@ UIS.InputChanged:Connect(function(input)
     btn.Position = UDim2.new(btnStart.X.Scale, btnStart.X.Offset + d.X, btnStart.Y.Scale, btnStart.Y.Offset + d.Y)
 end)
 
+-- Button glows harder while any mode is active.
+local function anyModeOn()
+    for _, t in ipairs(ModeToggles) do if Toggles[t] and Toggles[t].Value then return true end end
+    return false
+end
+
 -- Border follows the menu accent color (change it in Settings > Themes) and pulses.
 local pulse = RunService.RenderStepped:Connect(function()
-    local a = (math.sin(os.clock() * 3) + 1) / 2
+    local active = anyModeOn()
+    local a = (math.sin(os.clock() * (active and 9 or 3)) + 1) / 2
     stroke.Color = Library.AccentColor
-    stroke.Transparency = 0.15 + a * 0.45
-    stroke.Thickness = 2 + a * 1.5
+    stroke.Transparency = active and a * 0.3 or 0.15 + a * 0.45
+    stroke.Thickness = active and 3 + a * 2 or 2 + a * 1.5
 end)
+
+-- ===== Animations =====
+local function ease(obj, t, props, style, dir)
+    local tw = TweenService:Create(obj, TweenInfo.new(t, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), props)
+    tw:Play()
+    return tw
+end
+
+-- Button: spin + ripple ring on every tap.
+local function ripple()
+    local ring = Instance.new("Frame")
+    ring.AnchorPoint, ring.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+    ring.Size, ring.BackgroundTransparency = UDim2.fromScale(1, 1), 1
+    ring.Parent = btn
+    Instance.new("UICorner", ring).CornerRadius = UDim.new(1, 0)
+    local rs = Instance.new("UIStroke", ring)
+    rs.Color, rs.Thickness = Library.AccentColor, 3
+    ease(ring, 0.5, { Size = UDim2.fromScale(2, 2) })
+    ease(rs, 0.5, { Transparency = 1, Thickness = 0 })
+    task.delay(0.55, function() ring:Destroy() end)
+end
+local spin = 0
+local function buttonFx()
+    ripple()
+    spin += 360
+    ease(btn, 0.6, { Rotation = spin }, Enum.EasingStyle.Back)
+end
+
+-- Window: pop in with an overshoot, shrink out on close.
+local winScale = Instance.new("UIScale", Window.Holder)
+local origToggle = Library.Toggle
+Library.Toggle = function(self, ...)
+    local opening = not Window.Holder.Visible
+    buttonFx()
+    if opening then
+        winScale.Scale = 0.8
+        ease(winScale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back)
+    else
+        ease(winScale, 0.2, { Scale = 0.85 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+    end
+    return origToggle(self, ...)
+end
+winScale.Scale = 0.8
+ease(winScale, 0.45, { Scale = 1 }, Enum.EasingStyle.Back) -- intro (menu auto-shows)
 
 -- ===== Main loop =====
 local conn = RunService.Heartbeat:Connect(function(dt)
