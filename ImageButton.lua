@@ -73,9 +73,61 @@ local function hairPickField()
 	return nil
 end
 
+-- ===== map / arena detection =====
+-- Raycast straight down from a player's body; the floor it hits belongs to a map.
+-- The map is that floor's top-level ancestor under workspace. Players standing on
+-- a different map are in a different match and are never targeted. Last known map
+-- is kept per player, so it still works while you are teleported into the void.
+local hairArenaCache = {} -- [player] = { map = Instance, at = os.clock() }
+local function hairTopModel(inst)
+	local ws = workspace
+	while inst and inst.Parent and inst.Parent ~= ws do
+		inst = inst.Parent
+	end
+	if inst and inst.Parent == ws then return inst end
+	return nil
+end
+local function hairMapOf(p)
+	local c = hairArenaCache[p]
+	local now = os.clock()
+	if c and now - c.at < 0.5 then return c.map end
+	local map = c and c.map or nil
+	local char = p.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root then
+		local pos = root.Position
+		if pos.Magnitude < 1e6 then -- skip while in the void; keep last known map
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			local ex = {}
+			for _, pl in game:GetService("Players"):GetPlayers() do
+				if pl.Character then ex[#ex + 1] = pl.Character end
+			end
+			params.FilterDescendantsInstances = ex
+			local hit = workspace:Raycast(pos, Vector3.new(0, -500, 0), params)
+			if hit and hit.Instance then
+				local top = hit.Instance == workspace.Terrain and workspace.Terrain or hairTopModel(hit.Instance)
+				if top then map = top end
+			end
+		end
+	end
+	hairArenaCache[p] = { map = map, at = now }
+	return map
+end
+game:GetService("Players").PlayerRemoving:Connect(function(p) hairArenaCache[p] = nil end)
+local function hairSameMap(p)
+	local lp = game:GetService("Players").LocalPlayer
+	local a, b = hairMapOf(lp), hairMapOf(p)
+	if not a or not b then return true end -- unknown: don't block
+	return a == b
+end
+getgenv().HairMapOf = hairMapOf
+
 local function hairIsEnemy(p)
 	local lp = game:GetService("Players").LocalPlayer
 	if not lp or p == lp then return false end
+	local okMap, same = pcall(hairSameMap, p)
+	if okMap and not same then return false end -- other map = other match
 	-- 1) Roblox Teams are authoritative (the dumped mod for this game reads them):
 	--    same Team = teammate, different Team = enemy.
 	if lp.Team and p.Team then return p.Team ~= lp.Team end
@@ -345,12 +397,10 @@ pcall(function()
 	local function getTarget()
 		local root = myRoot()
 		local fromPos = root and root.Position or Vector3.zero
-		local maxR = tonumber(getgenv().HairMaxRange) or 300
+		local maxR = tonumber(getgenv().HairMaxRange) or 0
 		local best, bestScore, bestPart
-		local vsName = getgenv().HairVersus
-		local locked = type(vsName) == "string" and vsName ~= "" and vsName ~= "Auto"
 		for _, p in Players:GetPlayers() do
-			if (locked and p.Name == vsName and p ~= LocalPlayer) or (not locked and isEnemy(p)) then
+			if isEnemy(p) then
 				local char = p.Character
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				local part = char and partOf(char, RB.part)
@@ -523,26 +573,10 @@ local function buildMenu()
 		if not hum or not root or hum.Health <= 0 then return end
 		return root
 	end
-	-- Versus lock: when a username is picked, Orbit/TP/ragebot target ONLY that player.
-	local function versusPlayer()
-		local name = getgenv().HairVersus
-		if type(name) ~= "string" or name == "" or name == "Auto" then return nil end
-		local p = Players:FindFirstChild(name)
-		if p and p:IsA("Player") and p ~= LocalPlayer then return p end
-		return nil
-	end
 	local function nearestEnemy(fromPos)
-		local vp = versusPlayer()
-		if getgenv().HairVersus and getgenv().HairVersus ~= "Auto" then
-			if vp then
-				local r = aliveRoot(vp)
-				if r then return vp, r end
-			end
-			return nil, nil -- locked player dead / left: target nobody
-		end
 		-- only your arena: ignore enemies past HairMaxRange from where you really
 		-- are, so players in other matches are never targeted. 0 = no limit.
-		local maxR = tonumber(getgenv().HairMaxRange) or 300
+		local maxR = tonumber(getgenv().HairMaxRange) or 0
 		local best, bestRoot, bestDist
 		for _, p in Players:GetPlayers() do
 			if isEnemy(p) then
@@ -561,9 +595,7 @@ local function buildMenu()
 	local function trackTarget(state, fromPos)
 		if state.target then
 			local r = aliveRoot(state.target)
-			local vp = versusPlayer()
-			local ok = vp and state.target == vp or (not vp and isEnemy(state.target))
-			if r and ok then return r, false end
+			if r and isEnemy(state.target) then return r, false end
 		end
 		local p, r = nearestEnemy(fromPos)
 		state.target = p
@@ -845,39 +877,13 @@ local function buildMenu()
 			task.wait(1)
 		end
 	end)
-	local function playerNames()
-		local t = { "Auto" }
-		for _, p in Players:GetPlayers() do
-			if p ~= LocalPlayer then t[#t + 1] = p.Name end
-		end
-		return t
-	end
-	local vsDrop = CombatBox:AddDropdown("HairVersus", {
-		Text = "Versus (who you fight)",
-		Values = playerNames(),
-		Default = 1,
-		Callback = function(v) getgenv().HairVersus = v end,
-	})
-	getgenv().HairVersus = "Auto"
-	local function refreshVs()
-		pcall(function()
-			local cur = getgenv().HairVersus
-			vsDrop:SetValues(playerNames())
-			if cur ~= "Auto" and not Players:FindFirstChild(cur) then vsDrop:SetValue("Auto") end
-		end)
-	end
-	Players.PlayerAdded:Connect(refreshVs)
-	Players.PlayerRemoving:Connect(function() task.defer(refreshVs) end)
-	CombatBox:AddLabel("Auto = enemy team; name = only them")
 	CombatBox:AddSlider("HairMaxRange", {
 		Text = "Target range (0=all)",
-		Default = 300, Min = 0, Max = 2000, Rounding = 0,
+		Default = 0, Min = 0, Max = 2000, Rounding = 0,
 		Callback = function(v) getgenv().HairMaxRange = v end,
 	})
-	getgenv().HairMaxRange = getgenv().HairMaxRange or 300
-	CombatBox:AddButton("Log teams", function()
-		if type(getgenv().HairLogTeams) == "function" then getgenv().HairLogTeams() end
-	end)
+	getgenv().HairMaxRange = getgenv().HairMaxRange or 0
+
 
 	local RageBox = CombatTab:AddLeftGroupbox("Ragebot")
 	RageBox:AddToggle("HairRage", {
