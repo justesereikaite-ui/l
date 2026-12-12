@@ -1,5 +1,17 @@
 -- Executor script. Downloads the image from GitHub and loads it as a custom asset.
 -- Needs: game:HttpGet, writefile, getcustomasset (or getsynasset).
+-- re-execute safety: shut down the previous run (its drivers, menu, ragebot)
+pcall(function()
+	local prev = getgenv().HairShutdown
+	if type(prev) == "function" then prev() end
+end)
+getgenv().HairShutdown = nil
+pcall(function()
+	if getgenv().HairRBConn then getgenv().HairRBConn:Disconnect() end
+end)
+getgenv().HairRBConn = nil
+getgenv().HairRBBound = nil
+
 local URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/admiring-turing-2jljxv/assets/button_image.png"
 local FILE = "hair_button.png"
 local SOUND_URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/admiring-turing-2jljxv/assets/click.mp3"
@@ -490,7 +502,7 @@ pcall(function()
 
 	if not getgenv().HairRBBound then
 		local okBind = pcall(function()
-			RunService.Heartbeat:Connect(function()
+			getgenv().HairRBConn = RunService.Heartbeat:Connect(function()
 				pcall(function()
 					local st = getgenv().HairRB
 					if not st or not st.enabled then
@@ -809,7 +821,10 @@ local function buildMenu()
 				-- CRASH GUARD: Roblox's engine hard-crashes on huge positions (well before
 				-- float32 overflow) and on NaN/inf; no pcall catches it. Cap every
 				-- teleport at 1e9 and drop non-finite values.
-				local MAX = 10 ^ (tonumber(getgenv().HairVoidPow) or 6)
+				local pow = 6
+				pcall(function() pow = tonumber(getgenv().Options.HairVoidPow.Value) or 6 end)
+				if pow ~= pow then pow = 6 end
+				local MAX = 10 ^ math.clamp(pow, 3, 26)
 				local function sane(x)
 					if x ~= x or x == math.huge or x == -math.huge then return 0 end
 					return math.clamp(x, -MAX, MAX)
@@ -872,7 +887,7 @@ local function buildMenu()
 		Default = 6, Min = 3, Max = 26, Rounding = 0,
 		Callback = function(v) getgenv().HairVoidPow = v end,
 	})
-	getgenv().HairVoidPow = getgenv().HairVoidPow or 6
+	getgenv().HairVoidPow = 6 -- reset each run; the slider is the only source
 	HvHBox:AddLabel("6 = safe. Higher = farther; crashes = too high")
 
 	local CombatBox = CombatTab:AddLeftGroupbox("Orbit")
@@ -897,6 +912,7 @@ local function buildMenu()
 		end
 	end)
 	getgenv().HairMaxRange = 0
+	getgenv().HairCurTarget = nil
 	local tgtLabel = CombatBox:AddLabel("Target: -")
 	task.spawn(function()
 		while not menuUnloaded do
@@ -972,6 +988,9 @@ local function buildMenu()
 	HvHBox:AddLabel("All switches can be on together;")
 	HvHBox:AddLabel("position modes take turns each frame")
 
+	getgenv().HairShutdown = function()
+		pcall(function() Library:Unload() end)
+	end
 	Library:OnUnload(function()
 		menuUnloaded = true
 		aaOn = false
