@@ -9,16 +9,20 @@ local Config = {
     -- Crash guard: every position the script writes is clamped to +-SafeCoord studs.
     -- The requested 9e22 / 2.9e19 / -999877627 values put the character (and camera)
     -- where 32-bit floats fall apart, which freezes/crashes the client.
-    -- 1e6 is a conservative, uncalibrated cap: raise it step by step if it holds up.
-    SafeCoord           = 1e6,
+    -- Uncalibrated cap; jumping millions of studs every frame also makes the client
+    -- stream/render far-away areas each frame, which is what freezes it.
+    SafeCoord           = 1e5,
+    -- Never go below the void kill height (workspace.FallenPartsDestroyHeight):
+    -- below it Roblox deletes your character, you die and respawn in a loop.
+    KillHeightMargin    = 25,
     VoidY               = -999877627,
     VoidSwayStuds       = -98288278,      -- left/right amplitude
     VoidSwayInterval    = 0.0001,         -- 0.1 ms requested; real rate is capped at one step per Heartbeat
     UnhittablePos       = 92822387363927272727628, -- used for X, Y and Z
     UnhittableCircle    = 29272828272827282772,    -- circle radius
     UnhittableSpin      = 1000,                    -- degrees per second
-    OrbitCircle = { Offset = 5, Radius = 5, SpinDegPerSec = 30, Follow = 1029828282828 },
-    OrbitRound  = { Height = 5, Radius = 2, SpinDegPerSec = 30, Follow = 29282828288282 },
+    OrbitCircle = { Offset = 5, Radius = 5, SpinDegPerSec = 90, Follow = 1029828282828 },
+    OrbitRound  = { Height = 5, Radius = 2, SpinDegPerSec = 90, Follow = 29282828288282 },
     TpBehind    = { Offset = 5, Follow = 1028282828 },
     TpUnder     = { Offset = 2, Follow = 9999999999 },
     TpUp        = { Offset = 2, Follow = 9999999999 },
@@ -259,7 +263,9 @@ end
 local function setRoot(root, cf)
     local p = cf.Position
     if not (finite(p.X) and finite(p.Y) and finite(p.Z)) then return false end
-    root.CFrame = CFrame.new(clampCoord(p.X), clampCoord(p.Y), clampCoord(p.Z)) * cf.Rotation
+    local minY = workspace.FallenPartsDestroyHeight + Config.KillHeightMargin
+    local y = math.max(clampCoord(p.Y), minY)
+    root.CFrame = CFrame.new(clampCoord(p.X), y, clampCoord(p.Z)) * cf.Rotation
     root.AssemblyLinearVelocity  = Vector3.zero
     root.AssemblyAngularVelocity = Vector3.zero
     return true
@@ -322,12 +328,10 @@ VoidBox:AddLabel("Several can be on at once:\nthey take turns every frame.\nAll 
 local OrbitBox = Tabs.HvH:AddRightGroupbox("Orbit")
 OrbitBox:AddDropdown("OrbitMethod", { Text = "Method", Values = { "Circle", "Round" }, Default = 1, Multi = false,
     Tooltip = "Circle = behind enemy 5 studs, Round = above enemy 5 studs" })
-OrbitBox:AddInput("OrbitSpeed", { Text = "Spin speed (deg/sec)", Default = "30", Numeric = true, Finished = true,
-    Tooltip = "How fast Orbit circles the enemy. 360 = one full circle per second" })
 OrbitBox:AddToggle("OrbitToggle", { Text = "Orbit", Default = false,
     Tooltip = "Spins around one match opponent (next one when it dies)",
     Callback = function(v) playClick() notifyMode("Orbit", v) setModeState("OrbitToggle", v) end })
-OrbitBox:AddLabel("Circle: 5 studs behind enemy,\nspins around them fast.\nRound: 5 studs above enemy,\nspins 2-stud circles.", true)
+OrbitBox:AddLabel("Circle: 5 studs behind enemy,\nspins around them (90/sec).\nRound: 5 studs above enemy,\nspins 2-stud circles.", true)
 
 local TpBox = Tabs.HvH:AddRightGroupbox("Teleport")
 TpBox:AddDropdown("TpMethod", { Text = "Method", Values = { "Behind", "Under", "Up" }, Default = 1, Multi = false,
@@ -542,10 +546,6 @@ Modes.UnhittableToggle = function(root, hum, dt)
     local r = math.min(Config.UnhittableCircle, half)
     setRoot(root, CFrame.new(p + math.cos(a) * r, p, p + math.sin(a) * r))
 end
-local function orbitSpeed(c)
-    local v = Options.OrbitSpeed and tonumber(Options.OrbitSpeed.Value)
-    return (v and v == v) and v or c.SpinDegPerSec
-end
 local orbitLock = newLock()
 Modes.OrbitToggle = function(root, hum, dt)
     local target = pickLocked(orbitLock, rosterAnchor or root.Position)
@@ -554,13 +554,13 @@ Modes.OrbitToggle = function(root, hum, dt)
     local tc = target.CFrame
     if Options.OrbitMethod.Value == "Circle" then
         local c = Config.OrbitCircle
-        local a = spinAngle(orbitSpeed(c))
+        local a = spinAngle(c.SpinDegPerSec)
         local center = (tc * CFrame.new(0, 0, c.Offset)).Position -- 5 studs behind back
         local pos = center + Vector3.new(math.cos(a) * c.Radius, 0, math.sin(a) * c.Radius)
         moveTo(root, CFrame.lookAt(pos, tc.Position), c.Follow, dt)
     else
         local c = Config.OrbitRound
-        local a = spinAngle(orbitSpeed(c))
+        local a = spinAngle(c.SpinDegPerSec)
         local pos = tc.Position + Vector3.new(math.cos(a) * c.Radius, c.Height, math.sin(a) * c.Radius)
         moveTo(root, CFrame.lookAt(pos, tc.Position), c.Follow, dt)
     end
@@ -594,11 +594,34 @@ Modes.EvacuateToggle = function(root, hum, dt)
     moveTo(root, CFrame.new(pos) * tc.Rotation, c.Follow, dt)
 end
 
+-- While Void / Unhittable Void are on, the camera watches a fixed point at your
+-- start spot instead of following the character across the map every frame.
+local camAnchor = Instance.new("Part")
+camAnchor.Anchored, camAnchor.CanCollide, camAnchor.CanQuery, camAnchor.CanTouch = true, false, false, false
+camAnchor.Transparency, camAnchor.Size, camAnchor.Name = 1, Vector3.new(1, 1, 1), "RivalsCamAnchor"
+local camLocked = false
+local function updateCamera(hum)
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local voidOn = Toggles.VoidToggle.Value or Toggles.UnhittableToggle.Value
+    if voidOn and savedCFrame then
+        camAnchor.CFrame = savedCFrame
+        if camAnchor.Parent ~= cam then camAnchor.Parent = cam end
+        if cam.CameraSubject ~= camAnchor then cam.CameraSubject = camAnchor end
+        camLocked = true
+    elseif camLocked then
+        camLocked = false
+        camAnchor.Parent = nil
+        if hum then cam.CameraSubject = hum end
+    end
+end
+
 local turn = 0
 local modeErrored = {}
 local conn = RunService.Heartbeat:Connect(function(dt)
     local root, hum = getRoot(LocalPlayer)
     if not root then return end
+    updateCamera(hum)
     local active = {}
     for _, t in ipairs(ModeToggles) do
         if Toggles[t] and Toggles[t].Value then active[#active + 1] = t end
@@ -621,5 +644,8 @@ Library:OnUnload(function()
     for _, t in ipairs(ModeToggles) do if Toggles[t] then Toggles[t].Value = false end end
     setModeState(nil, false)
     gui:Destroy()
+    local _, hum = getRoot(LocalPlayer)
+    if camLocked and hum and workspace.CurrentCamera then workspace.CurrentCamera.CameraSubject = hum end
+    camAnchor:Destroy()
     Library.Unloaded = true
 end)
