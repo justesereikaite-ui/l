@@ -157,13 +157,10 @@ local BELLY = CFrame.Angles(math.rad(-90), 0, 0) -- face down
 
 -- ===== Mode state (only one movement mode at a time) =====
 local ModeToggles = { "VoidToggle", "UnhittableToggle", "OrbitToggle", "TpToggle" }
-local savedCFrame, angle, swayDir, swayClock = nil, 0, 1, 0
+local savedCFrame, swayDir = nil, 1
 
-local function setExclusive(name, on)
+local function setModeState(name, on)
     if on then
-        for _, t in ipairs(ModeToggles) do
-            if t ~= name and Toggles[t] and Toggles[t].Value then Toggles[t]:SetValue(false) end
-        end
         local root = getRoot(LocalPlayer)
         if root and not savedCFrame then savedCFrame = root.CFrame end
         pcall(function() workspace.FallenPartsDestroyHeight = 0/0 end) -- try to stop void kill; may be ignored
@@ -189,22 +186,22 @@ Tabs.Combat:AddLeftGroupbox("Combat"):AddLabel("Empty: no combat features\nwere 
 local VoidBox = Tabs.HvH:AddLeftGroupbox("Void")
 VoidBox:AddToggle("VoidToggle", { Text = "Void", Default = false,
     Tooltip = "TP to Y -999877627, sways left/right 98288278 studs",
-    Callback = function(v) playClick() notifyMode("Void", v) setExclusive("VoidToggle", v) end })
+    Callback = function(v) playClick() notifyMode("Void", v) setModeState("VoidToggle", v) end })
 VoidBox:AddLabel("TP deep under the map and\nshake left/right nonstop.", true)
 VoidBox:AddDivider()
 VoidBox:AddToggle("UnhittableToggle", { Text = "Unhittable Void", Default = false,
     Tooltip = "TP to X=Y=Z 9.28e22, spins in giant circles",
-    Callback = function(v) playClick() notifyMode("Unhittable Void", v) setExclusive("UnhittableToggle", v) end })
+    Callback = function(v) playClick() notifyMode("Unhittable Void", v) setModeState("UnhittableToggle", v) end })
 VoidBox:AddLabel("TP super far away (x,y,z same)\nand spin in huge circles.", true)
 VoidBox:AddDivider()
-VoidBox:AddLabel("Turning a mode off puts you\nback where you started.", true)
+VoidBox:AddLabel("Several can be on at once:\nthey take turns every frame.\nAll off = back to start spot.", true)
 
 local OrbitBox = Tabs.HvH:AddRightGroupbox("Orbit")
 OrbitBox:AddDropdown("OrbitMethod", { Text = "Method", Values = { "Circle", "Round" }, Default = 1, Multi = false,
     Tooltip = "Circle = behind enemy 5 studs, Round = above enemy 5 studs" })
 OrbitBox:AddToggle("OrbitToggle", { Text = "Orbit", Default = false,
     Tooltip = "Spins around the nearest enemy (not teammates)",
-    Callback = function(v) playClick() notifyMode("Orbit", v) setExclusive("OrbitToggle", v) end })
+    Callback = function(v) playClick() notifyMode("Orbit", v) setModeState("OrbitToggle", v) end })
 OrbitBox:AddLabel("Circle: 5 studs behind enemy,\nspins around them fast.\nRound: 5 studs above enemy,\nspins 2-stud circles.", true)
 
 local TpBox = Tabs.HvH:AddRightGroupbox("Teleport")
@@ -212,7 +209,7 @@ TpBox:AddDropdown("TpMethod", { Text = "Method", Values = { "Behind", "Under", "
     Tooltip = "Behind = 5 studs behind back, Under/Up = 2 studs, lying on belly" })
 TpBox:AddToggle("TpToggle", { Text = "TP", Default = false,
     Tooltip = "Sticks to the nearest enemy (not teammates)",
-    Callback = function(v) playClick() notifyMode("TP", v) setExclusive("TpToggle", v) end })
+    Callback = function(v) playClick() notifyMode("TP", v) setModeState("TpToggle", v) end })
 TpBox:AddLabel("Behind: stick 5 studs behind\nenemy's back.\nUnder: 2 studs under, belly.\nUp: 2 studs above, belly.", true)
 
 local MenuBox = Tabs.Settings:AddLeftGroupbox("Menu")
@@ -349,55 +346,70 @@ winScale.Scale = 0.8
 ease(winScale, 0.45, { Scale = 1 }, Enum.EasingStyle.Back) -- intro (menu auto-shows)
 
 -- ===== Main loop =====
+-- Each mode sets the character for one frame. With several on, they take turns
+-- frame by frame (round-robin), so every active mode runs ~60/N times a second.
+local function spinAngle(degPerSec) return os.clock() * math.rad(degPerSec) end
+
+local Modes = {}
+Modes.VoidToggle = function(root, hum, dt)
+    swayDir = -swayDir
+    hum.PlatformStand = false
+    local base = savedCFrame and savedCFrame.Position or root.Position
+    root.CFrame = CFrame.new(base.X + Config.VoidSwayStuds * swayDir, Config.VoidY, base.Z)
+    root.AssemblyLinearVelocity = Vector3.zero
+end
+Modes.UnhittableToggle = function(root, hum, dt)
+    hum.PlatformStand = false
+    local a = spinAngle(Config.OrbitCircle.SpinDegPerSec)
+    local p, r = Config.UnhittablePos, Config.UnhittableCircle
+    root.CFrame = CFrame.new(p + math.cos(a) * r, p, p + math.sin(a) * r)
+    root.AssemblyLinearVelocity = Vector3.zero
+end
+Modes.OrbitToggle = function(root, hum, dt)
+    local target = nearestEnemy()
+    if not target then return end
+    hum.PlatformStand = false
+    local tc = target.CFrame
+    if Options.OrbitMethod.Value == "Circle" then
+        local c = Config.OrbitCircle
+        local a = spinAngle(c.SpinDegPerSec)
+        local center = (tc * CFrame.new(0, 0, c.Offset)).Position -- 5 studs behind back
+        local pos = center + Vector3.new(math.cos(a) * c.Radius, 0, math.sin(a) * c.Radius)
+        moveTo(root, CFrame.lookAt(pos, tc.Position), c.Follow, dt)
+    else
+        local c = Config.OrbitRound
+        local a = spinAngle(c.SpinDegPerSec)
+        local pos = tc.Position + Vector3.new(math.cos(a) * c.Radius, c.Height, math.sin(a) * c.Radius)
+        moveTo(root, CFrame.lookAt(pos, tc.Position), c.Follow, dt)
+    end
+end
+Modes.TpToggle = function(root, hum, dt)
+    local target = nearestEnemy()
+    if not target then hum.PlatformStand = false return end
+    local tc, m = target.CFrame, Options.TpMethod.Value
+    if m == "Behind" then
+        hum.PlatformStand = false
+        moveTo(root, tc * CFrame.new(0, 0, Config.TpBehind.Offset), Config.TpBehind.Follow, dt)
+    elseif m == "Under" then
+        hum.PlatformStand = true
+        moveTo(root, CFrame.new(tc.Position - Vector3.new(0, Config.TpUnder.Offset, 0)) * tc.Rotation * BELLY, Config.TpUnder.Follow, dt)
+    else
+        hum.PlatformStand = true
+        moveTo(root, CFrame.new(tc.Position + Vector3.new(0, Config.TpUp.Offset, 0)) * tc.Rotation * BELLY, Config.TpUp.Follow, dt)
+    end
+end
+
+local turn = 0
 local conn = RunService.Heartbeat:Connect(function(dt)
     local root, hum = getRoot(LocalPlayer)
     if not root then return end
-
-    if Toggles.VoidToggle.Value then
-        swayClock += dt
-        if swayClock >= Config.VoidSwayInterval then swayClock, swayDir = 0, -swayDir end
-        local base = savedCFrame and savedCFrame.Position or root.Position
-        root.CFrame = CFrame.new(base.X + Config.VoidSwayStuds * swayDir, Config.VoidY, base.Z)
-        root.AssemblyLinearVelocity = Vector3.zero
-
-    elseif Toggles.UnhittableToggle.Value then
-        angle += dt * math.rad(Config.OrbitCircle.SpinDegPerSec)
-        local p, r = Config.UnhittablePos, Config.UnhittableCircle
-        root.CFrame = CFrame.new(p + math.cos(angle) * r, p, p + math.sin(angle) * r)
-        root.AssemblyLinearVelocity = Vector3.zero
-
-    elseif Toggles.OrbitToggle.Value then
-        local target = nearestEnemy()
-        if not target then return end
-        local tc = target.CFrame
-        if Options.OrbitMethod.Value == "Circle" then
-            local c = Config.OrbitCircle
-            angle += dt * math.rad(c.SpinDegPerSec)
-            local center = (tc * CFrame.new(0, 0, c.Offset)).Position -- 5 studs behind back
-            local pos = center + Vector3.new(math.cos(angle) * c.Radius, 0, math.sin(angle) * c.Radius)
-            moveTo(root, CFrame.lookAt(pos, tc.Position), c.Follow, dt)
-        else
-            local c = Config.OrbitRound
-            angle += dt * math.rad(c.SpinDegPerSec)
-            local pos = tc.Position + Vector3.new(math.cos(angle) * c.Radius, c.Height, math.sin(angle) * c.Radius)
-            moveTo(root, CFrame.lookAt(pos, tc.Position), c.Follow, dt)
-        end
-
-    elseif Toggles.TpToggle.Value then
-        local target = nearestEnemy()
-        if not target then hum.PlatformStand = false return end
-        local tc, m = target.CFrame, Options.TpMethod.Value
-        if m == "Behind" then
-            hum.PlatformStand = false
-            moveTo(root, tc * CFrame.new(0, 0, Config.TpBehind.Offset), Config.TpBehind.Follow, dt)
-        elseif m == "Under" then
-            hum.PlatformStand = true
-            moveTo(root, CFrame.new(tc.Position - Vector3.new(0, Config.TpUnder.Offset, 0)) * tc.Rotation * BELLY, Config.TpUnder.Follow, dt)
-        else
-            hum.PlatformStand = true
-            moveTo(root, CFrame.new(tc.Position + Vector3.new(0, Config.TpUp.Offset, 0)) * tc.Rotation * BELLY, Config.TpUp.Follow, dt)
-        end
+    local active = {}
+    for _, t in ipairs(ModeToggles) do
+        if Toggles[t] and Toggles[t].Value then active[#active + 1] = t end
     end
+    if #active == 0 then return end
+    turn = turn % #active + 1
+    Modes[active[turn]](root, hum, dt)
 end)
 
 Library:OnUnload(function()
@@ -405,7 +417,7 @@ Library:OnUnload(function()
     pulse:Disconnect()
     sfx:Destroy()
     for _, t in ipairs(ModeToggles) do if Toggles[t] then Toggles[t].Value = false end end
-    setExclusive(nil, false)
+    setModeState(nil, false)
     gui:Destroy()
     Library.Unloaded = true
 end)
