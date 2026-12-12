@@ -16,7 +16,9 @@ local Config = {
     TpBehind    = { Offset = 5, Follow = 1028282828 },
     TpUnder     = { Offset = 2, Follow = 9999999999 },
     TpUp        = { Offset = 2, Follow = 9999999999 },
-    Evacuate    = { Under = 5.60, Sway = 6, Interval = 0.0000000000001 }, -- interval capped at one flip per frame -- no speed given for Up; reuses Under's
+    Evacuate    = { Under = 5.60, Sway = 6, Interval = 0.0000000000001, -- sway flip, capped at one per frame
+                    Follow = 928282923838282828383838373737737373737373,
+                    SwitchEvery = 0.0002 },                              -- 0.2 ms per enemy, capped at one per frame -- no speed given for Up; reuses Under's
 }
 
 -- ===== Linoria =====
@@ -127,6 +129,17 @@ local function isEnemy(plr)
     return true
 end
 
+local function aliveEnemies()
+    local list = {}
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if isEnemy(plr) then
+            local r = getRoot(plr)
+            if r then list[#list + 1] = r end
+        end
+    end
+    return list
+end
+
 local function nearestEnemy()
     local myRoot = getRoot(LocalPlayer)
     if not myRoot then return end
@@ -214,10 +227,12 @@ TpBox:AddToggle("TpToggle", { Text = "TP", Default = false,
 TpBox:AddLabel("Behind: stick 5 studs behind\nenemy's back.\nUnder: 2 studs under, belly.\nUp: 2 studs above, belly.", true)
 
 local EvacBox = Tabs.HvH:AddLeftGroupbox("Evacuate")
+EvacBox:AddDropdown("EvacTarget", { Text = "Target", Values = { "All enemies", "Closest" }, Default = 1, Multi = false,
+    Tooltip = "All enemies = hops to the next enemy every 0.2 ms (once per frame)" })
 EvacBox:AddToggle("EvacuateToggle", { Text = "Evacuate", Default = false,
     Tooltip = "5.60 studs under nearest enemy, jitters 6 studs left/right",
     Callback = function(v) playClick() notifyMode("Evacuate", v) setModeState("EvacuateToggle", v) end })
-EvacBox:AddLabel("Sits 5.60 studs under the\nnearest enemy and jitters\n6 studs left/right every frame.", true)
+EvacBox:AddLabel("5.60 studs under enemies,\njitters 6 studs left/right.\nAll enemies: hops between\nevery enemy each frame.", true)
 
 local MenuBox = Tabs.Settings:AddLeftGroupbox("Menu")
 MenuBox:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
@@ -407,16 +422,24 @@ Modes.TpToggle = function(root, hum, dt)
 end
 
 local evacDir = 1
+local evacIndex, evacClock = 0, 0
 Modes.EvacuateToggle = function(root, hum, dt)
-    local target = nearestEnemy()
+    local target
+    if Options.EvacTarget.Value == "Closest" then
+        target = nearestEnemy()
+    else
+        local list = aliveEnemies()
+        if #list == 0 then return end
+        evacClock += dt
+        if evacClock >= Config.Evacuate.SwitchEvery then evacClock, evacIndex = 0, evacIndex + 1 end
+        target = list[(evacIndex % #list) + 1]
+    end
     if not target then return end
     hum.PlatformStand = false
     evacDir = -evacDir
     local tc, c = target.CFrame, Config.Evacuate
     local pos = tc.Position - Vector3.new(0, c.Under, 0) + tc.RightVector * (c.Sway * evacDir)
-    root.CFrame = CFrame.new(pos) * tc.Rotation
-    root.AssemblyLinearVelocity = Vector3.zero
-    root.AssemblyAngularVelocity = Vector3.zero
+    moveTo(root, CFrame.new(pos) * tc.Rotation, c.Follow, dt)
 end
 
 local turn = 0
