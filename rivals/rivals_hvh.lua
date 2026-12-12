@@ -188,7 +188,7 @@ end
 local function opponents()
     local list = {}
     for plr in pairs(Roster) do
-        if plr.Parent == Players then
+        if plr.Parent == Players and isEnemy(plr) then
             local r = getRoot(plr)
             if r then list[#list + 1] = r end
         else
