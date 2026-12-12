@@ -6,6 +6,11 @@ local LocalPlayer = Players.LocalPlayer
 
 -- ===== Config: values exactly as requested =====
 local Config = {
+    -- Crash guard: every position the script writes is clamped to +-SafeCoord studs.
+    -- The requested 9e22 / 2.9e19 / -999877627 values put the character (and camera)
+    -- where 32-bit floats fall apart, which freezes/crashes the client.
+    -- 1e6 is a conservative, uncalibrated cap: raise it step by step if it holds up.
+    SafeCoord           = 1e6,
     SwitchEvery         = 0.0002, -- Orbit/TP: hop to next opponent (capped at once per frame)
     VoidY               = -999877627,
     VoidSwayStuds       = -98288278,      -- left/right amplitude
@@ -202,7 +207,7 @@ local function opponents()
             if r then list[#list + 1] = r end
         end
     end
-    table.sort(list, function(a, b) return a.Parent.Name < b.Parent.Name end) -- stable order
+    table.sort(list, function(a, b) return (a.Parent and a.Parent.Name or "") < (b.Parent and b.Parent.Name or "") end) -- stable order
     return list
 end
 
@@ -218,14 +223,27 @@ local function pickTarget(cyc, dt)
 end
 
 -- Move toward goal at `speed` studs/s; huge speeds just snap.
+local function finite(x) return x == x and x ~= math.huge and x ~= -math.huge end
+local function clampCoord(x)
+    local m = Config.SafeCoord
+    return math.clamp(x, -m, m)
+end
+-- Single place that writes the character's CFrame: rejects NaN/inf, clamps coords.
+local function setRoot(root, cf)
+    local p = cf.Position
+    if not (finite(p.X) and finite(p.Y) and finite(p.Z)) then return false end
+    root.CFrame = CFrame.new(clampCoord(p.X), clampCoord(p.Y), clampCoord(p.Z)) * cf.Rotation
+    root.AssemblyLinearVelocity  = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+    return true
+end
+
 local function moveTo(root, goal, speed, dt)
     local delta = goal.Position - root.Position
     local dist  = delta.Magnitude
     local step  = speed * dt
-    local pos   = (dist <= step or dist == 0) and goal.Position or root.Position + delta.Unit * step
-    root.CFrame = CFrame.new(pos) * goal.Rotation
-    root.AssemblyLinearVelocity  = Vector3.zero
-    root.AssemblyAngularVelocity = Vector3.zero
+    local pos   = (dist <= step or dist == 0 or not finite(step)) and goal.Position or root.Position + delta.Unit * step
+    setRoot(root, CFrame.new(pos) * goal.Rotation)
 end
 
 local BELLY = CFrame.Angles(math.rad(-90), 0, 0) -- face down
@@ -242,14 +260,12 @@ local function setModeState(name, on)
             rosterAnchor = root.Position
             rebuildRoster()
         end
-        pcall(function() workspace.FallenPartsDestroyHeight = 0/0 end) -- try to stop void kill; may be ignored
     else
         for _, t in ipairs(ModeToggles) do if Toggles[t] and Toggles[t].Value then return end end
         local root, hum = getRoot(LocalPlayer)
         if hum then hum.PlatformStand = false end
         if root and savedCFrame then
-            root.CFrame = savedCFrame
-            root.AssemblyLinearVelocity = Vector3.zero
+            setRoot(root, savedCFrame)
         end
         savedCFrame, rosterAnchor = nil, nil
         table.clear(Roster)
@@ -486,15 +502,16 @@ Modes.VoidToggle = function(root, hum, dt)
     swayDir = -swayDir
     hum.PlatformStand = false
     local base = savedCFrame and savedCFrame.Position or root.Position
-    root.CFrame = CFrame.new(base.X + Config.VoidSwayStuds * swayDir, Config.VoidY, base.Z)
-    root.AssemblyLinearVelocity = Vector3.zero
+    setRoot(root, CFrame.new(base.X + Config.VoidSwayStuds * swayDir, Config.VoidY, base.Z))
 end
 Modes.UnhittableToggle = function(root, hum, dt)
     hum.PlatformStand = false
     local a = spinAngle(Config.OrbitCircle.SpinDegPerSec)
-    local p, r = Config.UnhittablePos, Config.UnhittableCircle
-    root.CFrame = CFrame.new(p + math.cos(a) * r, p, p + math.sin(a) * r)
-    root.AssemblyLinearVelocity = Vector3.zero
+    -- keep the whole circle inside the safe box: center and radius each get half of it
+    local half = Config.SafeCoord / 2
+    local p = math.clamp(Config.UnhittablePos, -half, half)
+    local r = math.min(Config.UnhittableCircle, half)
+    setRoot(root, CFrame.new(p + math.cos(a) * r, p, p + math.sin(a) * r))
 end
 local orbitCycle = newCycler(Config.SwitchEvery)
 Modes.OrbitToggle = function(root, hum, dt)
@@ -545,6 +562,7 @@ Modes.EvacuateToggle = function(root, hum, dt)
 end
 
 local turn = 0
+local modeErrored = {}
 local conn = RunService.Heartbeat:Connect(function(dt)
     local root, hum = getRoot(LocalPlayer)
     if not root then return end
@@ -554,7 +572,13 @@ local conn = RunService.Heartbeat:Connect(function(dt)
     end
     if #active == 0 then return end
     turn = turn % #active + 1
-    Modes[active[turn]](root, hum, dt)
+    local name = active[turn]
+    local ok, err = pcall(Modes[name], root, hum, dt)
+    if not ok and not modeErrored[name] then
+        modeErrored[name] = true -- report once, don't spam every frame
+        warn("[Rivals] " .. name .. " error: " .. tostring(err))
+        Library:Notify(name .. " error, see F9", 3)
+    end
 end)
 
 Library:OnUnload(function()
