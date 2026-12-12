@@ -20,7 +20,14 @@ local Config = {
 
 -- ===== Linoria =====
 local repo = "https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/"
-local Library      = loadstring(game:HttpGet(repo .. "Library.lua"))()
+-- Linoria only listens for MouseButton1, so taps on phones/tablets never toggle anything.
+-- Patch the source so Touch counts as a click before loading it.
+local libSrc = game:HttpGet(repo .. "Library.lua")
+local MB1   = "Input%.UserInputType == Enum%.UserInputType%.MouseButton1"
+local NMB1  = "Input%.UserInputType ~= Enum%.UserInputType%.MouseButton1"
+local CLICK = "(Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch)"
+libSrc = libSrc:gsub(NMB1, "not " .. CLICK):gsub(MB1, CLICK)
+local Library = loadstring(libSrc)()
 local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
 local SaveManager  = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
 local Toggles, Options = getgenv().Toggles, getgenv().Options
