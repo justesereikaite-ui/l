@@ -575,20 +575,20 @@ local function buildMenu()
 	end
 
 	local MODES = {
-		HairVoid = { -- old Void: Y 102829282887, sways left/right 292728373877 (smooth)
+		HairVoid = { -- old Void: Y 1e6, sways left/right 5e5 (smooth); safe-large, no crash
 			void = true,
 			start = function(s) s.t0 = os.clock() end,
 			step = function(s)
-				local o = math.sin((os.clock() - s.t0) * 8) * 292728373877
-				return CFrame.new(o, 102829282887, 0)
+				local o = math.sin((os.clock() - s.t0) * 6) * 500000
+				return CFrame.new(o, 1000000, 0)
 			end,
 		},
-		HairUV = { -- Unhittable Void: Y 29287282828292872927282728, sways up/down 28272828272828283722872 (smooth)
+		HairUV = { -- Unhittable Void: Y 1e8, sways up/down 1e7 (smooth); far below the engine crash limit
 			void = true,
 			start = function(s) s.t0 = os.clock() end,
 			step = function(s)
-				local o = math.sin((os.clock() - s.t0) * 8) * 28272828272828283722872
-				return CFrame.new(0, 29287282828292872927282728 + o, 0)
+				local o = math.sin((os.clock() - s.t0) * 6) * 10000000
+				return CFrame.new(0, 100000000 + o, 0)
 			end,
 		},
 		HairCounter = { -- X 73, Z 7, Y from 10000, +1000 every 0.9 ms
@@ -742,10 +742,10 @@ local function buildMenu()
 
 			setLay(lay, aaOn and aaMethod == "Spin")
 			if cf then
-				-- CRASH GUARD: only truly non-finite coords (NaN/inf) hard-crash the
-				-- client. Big finite floats are fine, so the cap is set near float32's
-				-- limit and only pathological values get clamped; sane() drops NaN/inf.
-				local MAX = 1e30
+				-- CRASH GUARD: Roblox's engine hard-crashes on huge positions (well before
+				-- float32 overflow) and on NaN/inf; no pcall catches it. Cap every
+				-- teleport at 1e9 and drop non-finite values.
+				local MAX = 1e9
 				local function sane(x)
 					if x ~= x or x == math.huge or x == -math.huge then return 0 end
 					return math.clamp(x, -MAX, MAX)
