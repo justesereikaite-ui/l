@@ -347,8 +347,10 @@ pcall(function()
 		local fromPos = root and root.Position or Vector3.zero
 		local maxR = tonumber(getgenv().HairMaxRange) or 300
 		local best, bestScore, bestPart
+		local vsName = getgenv().HairVersus
+		local locked = type(vsName) == "string" and vsName ~= "" and vsName ~= "Auto"
 		for _, p in Players:GetPlayers() do
-			if isEnemy(p) then
+			if (locked and p.Name == vsName and p ~= LocalPlayer) or (not locked and isEnemy(p)) then
 				local char = p.Character
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				local part = char and partOf(char, RB.part)
@@ -521,7 +523,23 @@ local function buildMenu()
 		if not hum or not root or hum.Health <= 0 then return end
 		return root
 	end
+	-- Versus lock: when a username is picked, Orbit/TP/ragebot target ONLY that player.
+	local function versusPlayer()
+		local name = getgenv().HairVersus
+		if type(name) ~= "string" or name == "" or name == "Auto" then return nil end
+		local p = Players:FindFirstChild(name)
+		if p and p:IsA("Player") and p ~= LocalPlayer then return p end
+		return nil
+	end
 	local function nearestEnemy(fromPos)
+		local vp = versusPlayer()
+		if getgenv().HairVersus and getgenv().HairVersus ~= "Auto" then
+			if vp then
+				local r = aliveRoot(vp)
+				if r then return vp, r end
+			end
+			return nil, nil -- locked player dead / left: target nobody
+		end
 		-- only your arena: ignore enemies past HairMaxRange from where you really
 		-- are, so players in other matches are never targeted. 0 = no limit.
 		local maxR = tonumber(getgenv().HairMaxRange) or 300
@@ -543,7 +561,9 @@ local function buildMenu()
 	local function trackTarget(state, fromPos)
 		if state.target then
 			local r = aliveRoot(state.target)
-			if r and isEnemy(state.target) then return r, false end
+			local vp = versusPlayer()
+			local ok = vp and state.target == vp or (not vp and isEnemy(state.target))
+			if r and ok then return r, false end
 		end
 		local p, r = nearestEnemy(fromPos)
 		state.target = p
@@ -825,6 +845,30 @@ local function buildMenu()
 			task.wait(1)
 		end
 	end)
+	local function playerNames()
+		local t = { "Auto" }
+		for _, p in Players:GetPlayers() do
+			if p ~= LocalPlayer then t[#t + 1] = p.Name end
+		end
+		return t
+	end
+	local vsDrop = CombatBox:AddDropdown("HairVersus", {
+		Text = "Versus (who you fight)",
+		Values = playerNames(),
+		Default = 1,
+		Callback = function(v) getgenv().HairVersus = v end,
+	})
+	getgenv().HairVersus = "Auto"
+	local function refreshVs()
+		pcall(function()
+			local cur = getgenv().HairVersus
+			vsDrop:SetValues(playerNames())
+			if cur ~= "Auto" and not Players:FindFirstChild(cur) then vsDrop:SetValue("Auto") end
+		end)
+	end
+	Players.PlayerAdded:Connect(refreshVs)
+	Players.PlayerRemoving:Connect(function() task.defer(refreshVs) end)
+	CombatBox:AddLabel("Auto = enemy team; name = only them")
 	CombatBox:AddSlider("HairMaxRange", {
 		Text = "Target range (0=all)",
 		Default = 300, Min = 0, Max = 2000, Rounding = 0,
