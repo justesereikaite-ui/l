@@ -15,7 +15,8 @@ local Config = {
     OrbitRound  = { Height = 5, Radius = 2, SpinDegPerSec = 1000, Follow = 29282828288282 },
     TpBehind    = { Offset = 5, Follow = 1028282828 },
     TpUnder     = { Offset = 2, Follow = 9999999999 },
-    TpUp        = { Offset = 2, Follow = 9999999999 }, -- no speed given for Up; reuses Under's
+    TpUp        = { Offset = 2, Follow = 9999999999 },
+    Evacuate    = { Under = 5.60, Sway = 6, Interval = 0.0000000000001 }, -- interval capped at one flip per frame -- no speed given for Up; reuses Under's
 }
 
 -- ===== Linoria =====
@@ -156,7 +157,7 @@ end
 local BELLY = CFrame.Angles(math.rad(-90), 0, 0) -- face down
 
 -- ===== Mode state (only one movement mode at a time) =====
-local ModeToggles = { "VoidToggle", "UnhittableToggle", "OrbitToggle", "TpToggle" }
+local ModeToggles = { "VoidToggle", "UnhittableToggle", "OrbitToggle", "TpToggle", "EvacuateToggle" }
 local savedCFrame, swayDir = nil, 1
 
 local function setModeState(name, on)
@@ -211,6 +212,12 @@ TpBox:AddToggle("TpToggle", { Text = "TP", Default = false,
     Tooltip = "Sticks to the nearest enemy (not teammates)",
     Callback = function(v) playClick() notifyMode("TP", v) setModeState("TpToggle", v) end })
 TpBox:AddLabel("Behind: stick 5 studs behind\nenemy's back.\nUnder: 2 studs under, belly.\nUp: 2 studs above, belly.", true)
+
+local EvacBox = Tabs.HvH:AddLeftGroupbox("Evacuate")
+EvacBox:AddToggle("EvacuateToggle", { Text = "Evacuate", Default = false,
+    Tooltip = "5.60 studs under nearest enemy, jitters 6 studs left/right",
+    Callback = function(v) playClick() notifyMode("Evacuate", v) setModeState("EvacuateToggle", v) end })
+EvacBox:AddLabel("Sits 5.60 studs under the\nnearest enemy and jitters\n6 studs left/right every frame.", true)
 
 local MenuBox = Tabs.Settings:AddLeftGroupbox("Menu")
 MenuBox:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
@@ -397,6 +404,19 @@ Modes.TpToggle = function(root, hum, dt)
         hum.PlatformStand = true
         moveTo(root, CFrame.new(tc.Position + Vector3.new(0, Config.TpUp.Offset, 0)) * tc.Rotation * BELLY, Config.TpUp.Follow, dt)
     end
+end
+
+local evacDir = 1
+Modes.EvacuateToggle = function(root, hum, dt)
+    local target = nearestEnemy()
+    if not target then return end
+    hum.PlatformStand = false
+    evacDir = -evacDir
+    local tc, c = target.CFrame, Config.Evacuate
+    local pos = tc.Position - Vector3.new(0, c.Under, 0) + tc.RightVector * (c.Sway * evacDir)
+    root.CFrame = CFrame.new(pos) * tc.Rotation
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
 end
 
 local turn = 0
