@@ -11,7 +11,6 @@ local Config = {
     -- where 32-bit floats fall apart, which freezes/crashes the client.
     -- 1e6 is a conservative, uncalibrated cap: raise it step by step if it holds up.
     SafeCoord           = 1e6,
-    SwitchEvery         = 0.0002, -- Orbit/TP: hop to next opponent (capped at once per frame)
     VoidY               = -999877627,
     VoidSwayStuds       = -98288278,      -- left/right amplitude
     VoidSwayInterval    = 0.0001,         -- 0.1 ms requested; real rate is capped at one step per Heartbeat
@@ -24,7 +23,7 @@ local Config = {
     TpUp        = { Offset = 2, Follow = 9999999999 },
     Evacuate    = { Under = 5.60, Sway = 6, Interval = 0.0000000000001, -- sway flip, capped at one per frame
                     Follow = 928282923838282828383838373737737373737373,
-                    SwitchEvery = 0.0002 },                              -- 0.2 ms per enemy, capped at one per frame -- no speed given for Up; reuses Under's
+                    SwitchEvery = 0.0002 },                              -- 0.2 ms per enemy, capped at one per frame
 }
 
 -- ===== Linoria =====
@@ -211,6 +210,23 @@ local function opponents()
     return list
 end
 
+-- Orbit/TP: lock onto ONE opponent (closest when picked) and stay on it
+-- until it dies or leaves; only then pick the next closest opponent.
+local function newLock() return { target = nil } end
+local function pickLocked(lock, fromPos)
+    local list = opponents()
+    if lock.target then
+        for _, r in ipairs(list) do if r == lock.target then return r end end
+    end
+    local best, bestD
+    for _, r in ipairs(list) do
+        local d = (r.Position - fromPos).Magnitude
+        if d == d and (not bestD or d < bestD) then best, bestD = r, d end
+    end
+    lock.target = best
+    return best
+end
+
 -- Per-mode target cycling: with several opponents each mode hops to the next one
 -- every `every` seconds (capped at once per call/frame).
 local function newCycler(every) return { i = 0, t = 0, every = every or 0 } end
@@ -296,7 +312,7 @@ local OrbitBox = Tabs.HvH:AddRightGroupbox("Orbit")
 OrbitBox:AddDropdown("OrbitMethod", { Text = "Method", Values = { "Circle", "Round" }, Default = 1, Multi = false,
     Tooltip = "Circle = behind enemy 5 studs, Round = above enemy 5 studs" })
 OrbitBox:AddToggle("OrbitToggle", { Text = "Orbit", Default = false,
-    Tooltip = "Spins around your match opponents (hops between them if 2+)",
+    Tooltip = "Spins around one match opponent (next one when it dies)",
     Callback = function(v) playClick() notifyMode("Orbit", v) setModeState("OrbitToggle", v) end })
 OrbitBox:AddLabel("Circle: 5 studs behind enemy,\nspins around them fast.\nRound: 5 studs above enemy,\nspins 2-stud circles.", true)
 
@@ -304,7 +320,7 @@ local TpBox = Tabs.HvH:AddRightGroupbox("Teleport")
 TpBox:AddDropdown("TpMethod", { Text = "Method", Values = { "Behind", "Under", "Up" }, Default = 1, Multi = false,
     Tooltip = "Behind = 5 studs behind back, Under/Up = 2 studs, lying on belly" })
 TpBox:AddToggle("TpToggle", { Text = "TP", Default = false,
-    Tooltip = "Sticks to your match opponents (hops between them if 2+)",
+    Tooltip = "Sticks to one match opponent (next one when it dies)",
     Callback = function(v) playClick() notifyMode("TP", v) setModeState("TpToggle", v) end })
 TpBox:AddLabel("Behind: stick 5 studs behind\nenemy's back.\nUnder: 2 studs under, belly.\nUp: 2 studs above, belly.", true)
 
@@ -513,9 +529,9 @@ Modes.UnhittableToggle = function(root, hum, dt)
     local r = math.min(Config.UnhittableCircle, half)
     setRoot(root, CFrame.new(p + math.cos(a) * r, p, p + math.sin(a) * r))
 end
-local orbitCycle = newCycler(Config.SwitchEvery)
+local orbitLock = newLock()
 Modes.OrbitToggle = function(root, hum, dt)
-    local target = pickTarget(orbitCycle, dt)
+    local target = pickLocked(orbitLock, rosterAnchor or root.Position)
     if not target then return end
     hum.PlatformStand = false
     local tc = target.CFrame
@@ -532,9 +548,9 @@ Modes.OrbitToggle = function(root, hum, dt)
         moveTo(root, CFrame.lookAt(pos, tc.Position), c.Follow, dt)
     end
 end
-local tpCycle = newCycler(Config.SwitchEvery)
+local tpLock = newLock()
 Modes.TpToggle = function(root, hum, dt)
-    local target = pickTarget(tpCycle, dt)
+    local target = pickLocked(tpLock, rosterAnchor or root.Position)
     if not target then hum.PlatformStand = false return end
     local tc, m = target.CFrame, Options.TpMethod.Value
     if m == "Behind" then
