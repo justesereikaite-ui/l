@@ -674,34 +674,11 @@ Modes.EvacuateToggle = function(root, hum, dt)
     moveTo(root, CFrame.new(pos) * tc.Rotation, c.Follow, dt)
 end
 
--- While Void / Unhittable Void are on, the camera watches a fixed point at your
--- start spot instead of following the character across the map every frame.
-local camAnchor = Instance.new("Part")
-camAnchor.Anchored, camAnchor.CanCollide, camAnchor.CanQuery, camAnchor.CanTouch = true, false, false, false
-camAnchor.Transparency, camAnchor.Size, camAnchor.Name = 1, Vector3.new(1, 1, 1), "RivalsCamAnchor"
-local camLocked = false
-local function updateCamera(hum)
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    local voidOn = Toggles.VoidToggle.Value or Toggles.UnhittableToggle.Value
-    if voidOn and savedCFrame then
-        camAnchor.CFrame = savedCFrame
-        if camAnchor.Parent ~= cam then camAnchor.Parent = cam end
-        if cam.CameraSubject ~= camAnchor then cam.CameraSubject = camAnchor end
-        camLocked = true
-    elseif camLocked then
-        camLocked = false
-        camAnchor.Parent = nil
-        if hum then cam.CameraSubject = hum end
-    end
-end
-
 local turn = 0
 local modeErrored = {}
 local conn = RunService.Heartbeat:Connect(function(dt)
     local root, hum = getRoot(LocalPlayer)
     if not root then return end
-    updateCamera(hum)
     local active = {}
     for _, t in ipairs(ModeToggles) do
         if Toggles[t] and Toggles[t].Value then active[#active + 1] = t end
@@ -724,8 +701,5 @@ Library:OnUnload(function()
     for _, t in ipairs(ModeToggles) do if Toggles[t] then Toggles[t].Value = false end end
     setModeState(nil, false)
     gui:Destroy()
-    local _, hum = getRoot(LocalPlayer)
-    if camLocked and hum and workspace.CurrentCamera then workspace.CurrentCamera.CameraSubject = hum end
-    camAnchor:Destroy()
     Library.Unloaded = true
 end)
