@@ -21,8 +21,8 @@ local Config = {
     UnhittablePos       = 92822387363927272727628, -- used for X, Y and Z
     UnhittableCircle    = 29272828272827282772,    -- circle radius
     UnhittableSpin      = 1000,                    -- degrees per second
-    OrbitCircle = { Offset = 5, Radius = 5, SpinDegPerSec = 90, Follow = 1029828282828 },
-    OrbitRound  = { Height = 5, Radius = 2, SpinDegPerSec = 90, Follow = 29282828288282 },
+    OrbitCircle = { Offset = 5, Radius = 5, SpinDegPerSec = 120, Follow = 1029828282828 },
+    OrbitRound  = { Height = 5, Radius = 2, SpinDegPerSec = 120, Follow = 29282828288282 },
     TpBehind    = { Offset = 5, Follow = 1028282828 },
     TpUnder     = { Offset = 2, Follow = 9999999999 },
     TpUp        = { Offset = 2, Follow = 9999999999 },
@@ -141,10 +141,86 @@ local function teamAttr(inst)
     end
 end
 
+-- ===== Match HUD reader =====
+-- In a match Rivals shows both sides at the top of the screen. Instead of guessing
+-- its GUI paths, this scans your PlayerGui at runtime for anything in the top part
+-- of the screen that identifies a player: an avatar image whose Image holds their
+-- UserId, or a text label with their Name / DisplayName. Players drawn on the same
+-- half of the screen as you = your team, the other half = enemies.
+local Hud = { ok = false, enemies = {}, mates = {}, t = 0 }
+
+local function guiVisible(g)
+    while g and g:IsA("GuiObject") do
+        if not g.Visible then return false end
+        g = g.Parent
+    end
+    return not (g and g:IsA("LayerCollector")) or g.Enabled
+end
+
+local function scanHud()
+    local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+    local cam = workspace.CurrentCamera
+    Hud.ok = false
+    table.clear(Hud.enemies) table.clear(Hud.mates)
+    if not (pg and cam) then return end
+    local vp = cam.ViewportSize
+    local byId, byName = {}, {}
+    for _, plr in ipairs(Players:GetPlayers()) do
+        byId[tostring(plr.UserId)] = plr
+        byName[string.lower(plr.Name)] = plr
+        byName[string.lower(plr.DisplayName)] = plr
+        byName["@" .. string.lower(plr.Name)] = plr
+    end
+    local xs = {} -- [Player] = { sum, n }
+    local count = 0
+    for _, g in ipairs(pg:GetDescendants()) do
+        count += 1
+        if count > 20000 then break end -- bound the scan
+        if g:IsA("GuiObject") then
+            local pos, size = g.AbsolutePosition, g.AbsoluteSize
+            local cy = pos.Y + size.Y / 2
+            if cy >= 0 and cy <= vp.Y * 0.25 and size.X > 0 and size.X < vp.X * 0.3 then
+                local plr
+                if g:IsA("ImageLabel") or g:IsA("ImageButton") then
+                    local id = string.match(g.Image, "[Ii][Dd]=(%d+)")
+                    plr = id and byId[id]
+                elseif g:IsA("TextLabel") or g:IsA("TextButton") then
+                    plr = byName[string.lower(g.ContentText or g.Text)]
+                end
+                if plr and guiVisible(g) then
+                    local e = xs[plr] or { 0, 0 }
+                    e[1] += pos.X + size.X / 2
+                    e[2] += 1
+                    xs[plr] = e
+                end
+            end
+        end
+    end
+    local me = xs[LocalPlayer]
+    if not me then return end
+    local mid = vp.X / 2
+    local mySide = (me[1] / me[2]) < mid
+    for plr, e in pairs(xs) do
+        if plr ~= LocalPlayer then
+            if ((e[1] / e[2]) < mid) == mySide then Hud.mates[plr] = true else Hud.enemies[plr] = true end
+        end
+    end
+    Hud.ok = next(Hud.enemies) ~= nil
+end
+
+local function hudUpdate()
+    if os.clock() - Hud.t >= 0.5 then
+        Hud.t = os.clock()
+        pcall(scanHud)
+    end
+end
+
 local function isEnemy(plr)
     if plr == LocalPlayer then return false end
     local manual = Options.ManualTeammates and Options.ManualTeammates.Value
     if type(manual) == "table" and manual[plr.Name] then return false end
+    hudUpdate()
+    if Hud.ok then return Hud.enemies[plr] == true end -- match HUD: only the other side
     if LocalPlayer.Team and plr.Team then return plr.Team ~= LocalPlayer.Team end
     if LocalPlayer.Neutral == false and plr.Neutral == false then
         return plr.TeamColor ~= LocalPlayer.TeamColor
@@ -196,6 +272,15 @@ end
 
 local function opponents()
     local list = {}
+    hudUpdate()
+    if Hud.ok then
+        for plr in pairs(Hud.enemies) do
+            local r = plr.Parent == Players and getRoot(plr)
+            if r then list[#list + 1] = r end
+        end
+        table.sort(list, function(a, b) return (a.Parent and a.Parent.Name or "") < (b.Parent and b.Parent.Name or "") end)
+        return list
+    end
     for plr in pairs(Roster) do
         if plr.Parent == Players and isEnemy(plr) then
             local r = getRoot(plr)
@@ -209,16 +294,6 @@ local function opponents()
         for plr in pairs(Roster) do
             local r = getRoot(plr)
             if r then list[#list + 1] = r end
-        end
-    end
-    if #list == 0 then
-        -- No match opponent found (radius/arena guess missed): fall back to every
-        -- living non-teammate so TP/Orbit still do something instead of nothing.
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if isEnemy(plr) then
-                local r = getRoot(plr)
-                if r then list[#list + 1] = r end
-            end
         end
     end
     table.sort(list, function(a, b) return (a.Parent and a.Parent.Name or "") < (b.Parent and b.Parent.Name or "") end) -- stable order
@@ -331,7 +406,7 @@ OrbitBox:AddDropdown("OrbitMethod", { Text = "Method", Values = { "Circle", "Rou
 OrbitBox:AddToggle("OrbitToggle", { Text = "Orbit", Default = false,
     Tooltip = "Spins around one match opponent (next one when it dies)",
     Callback = function(v) playClick() notifyMode("Orbit", v) setModeState("OrbitToggle", v) end })
-OrbitBox:AddLabel("Circle: 5 studs behind enemy,\nspins around them (90/sec).\nRound: 5 studs above enemy,\nspins 2-stud circles.", true)
+OrbitBox:AddLabel("Circle: 5 studs behind enemy,\nspins around them (120/sec).\nRound: 5 studs above enemy,\nspins 2-stud circles.", true)
 
 local TpBox = Tabs.HvH:AddRightGroupbox("Teleport")
 TpBox:AddDropdown("TpMethod", { Text = "Method", Values = { "Behind", "Under", "Up" }, Default = 1, Multi = false,
@@ -355,13 +430,15 @@ local TeamBox = Tabs.Settings:AddLeftGroupbox("Team")
 TeamBox:AddDropdown("ManualTeammates", { Text = "Teammates (never target)", SpecialType = "Player", Multi = true,
     Tooltip = "Pick your teammates here if the auto team check gets them wrong" })
 TeamBox:AddButton("Print team info (F9)", function()
-    print("==== Rivals team info ====")
+    Hud.t = 0 hudUpdate()
+    print("==== Rivals team info ====  HUD detected: " .. tostring(Hud.ok))
     for _, p in ipairs(Players:GetPlayers()) do
         local a = {}
         for k, v in pairs(p:GetAttributes()) do a[#a + 1] = k .. "=" .. tostring(v) end
         local c = {}
         if p.Character then for k, v in pairs(p.Character:GetAttributes()) do c[#c + 1] = k .. "=" .. tostring(v) end end
         print(p.Name, p == LocalPlayer and "(ME)" or "", "enemy=" .. tostring(isEnemy(p)),
+            "HUD=" .. (Hud.enemies[p] and "enemy" or Hud.mates[p] and "team" or "-"),
             "Team=" .. tostring(p.Team), "Neutral=" .. tostring(p.Neutral),
             "CharParent=" .. tostring(p.Character and p.Character.Parent and p.Character.Parent:GetFullName()),
             "Attrs{" .. table.concat(a, ", ") .. "}", "CharAttrs{" .. table.concat(c, ", ") .. "}")
@@ -382,7 +459,10 @@ local MatchStatus = MatchBox:AddLabel("Opponents: -", true)
 task.spawn(function()
     while not Library.Unloaded do
         local names = {}
-        if next(Roster) == nil and not savedCFrame then
+        hudUpdate()
+        if Hud.ok then
+            for plr in pairs(Hud.enemies) do names[#names + 1] = plr.Name .. "  [HUD]" end
+        elseif next(Roster) == nil and not savedCFrame then
             -- preview who would be targeted right now
             rebuildRoster()
             for plr in pairs(Roster) do names[#names + 1] = plr.Name end
