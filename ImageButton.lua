@@ -80,12 +80,20 @@ end
 -- is kept per player, so it still works while you are teleported into the void.
 local hairArenaCache = {} -- [player] = { map = Instance, at = os.clock() }
 local function hairTopModel(inst)
-	local ws = workspace
-	while inst and inst.Parent and inst.Parent ~= ws do
-		inst = inst.Parent
+	-- chain from workspace down to the floor part
+	local chain = {}
+	local cur = inst
+	while cur and cur ~= workspace do
+		table.insert(chain, 1, cur)
+		cur = cur.Parent
 	end
-	if inst and inst.Parent == ws then return inst end
-	return nil
+	if cur ~= workspace then return nil end
+	-- skip container folders (workspace.Maps / Arenas …): the arena is the first
+	-- ancestor that is not a Folder
+	for _, a in chain do
+		if not a:IsA("Folder") then return a end
+	end
+	return chain[1]
 end
 local function hairMapOf(p)
 	local c = hairArenaCache[p]
@@ -130,7 +138,11 @@ local function hairIsEnemy(p)
 	if okMap and not same then return false end -- other map = other match
 	-- 1) Roblox Teams are authoritative (the dumped mod for this game reads them):
 	--    same Team = teammate, different Team = enemy.
-	if lp.Team and p.Team then return p.Team ~= lp.Team end
+	if lp.Team then
+		-- you are on a team: only players on a DIFFERENT team are enemies;
+		-- players with no team are not in your match
+		return p.Team ~= nil and p.Team ~= lp.Team
+	end
 	-- 2) else the live resolver: find the field that splits players into sides.
 	local now = os.clock()
 	if now - hairFieldAt > 1 then
@@ -406,7 +418,7 @@ pcall(function()
 				local part = char and partOf(char, RB.part)
 				if hum and part and hum.Health > 0 then
 					local dist = (part.Position - fromPos).Magnitude
-					if maxR <= 0 or dist <= maxR then
+					if true then
 						local score = (RB.method == "Low HP") and hum.Health or dist
 						if score == score and (not bestScore or score < bestScore) then
 							best, bestScore, bestPart = p, score, part
@@ -573,18 +585,17 @@ local function buildMenu()
 		if not hum or not root or hum.Health <= 0 then return end
 		return root
 	end
-	local function nearestEnemy(fromPos)
-		-- only your arena: ignore enemies past HairMaxRange from where you really
-		-- are, so players in other matches are never targeted. 0 = no limit.
-		local maxR = tonumber(getgenv().HairMaxRange) or 0
-		local best, bestRoot, bestDist
+	local function nearestEnemy()
+		-- not closest: every valid enemy in your match; lowest HP wins (1v1 = your opponent)
+		local best, bestRoot, bestHP
 		for _, p in Players:GetPlayers() do
-			if isEnemy(p) then
-				local root = aliveRoot(p)
-				if root then
-					local d = (root.Position - fromPos).Magnitude
-					if d == d and (maxR <= 0 or d <= maxR) and (not bestDist or d < bestDist) then
-						best, bestRoot, bestDist = p, root, d
+			if p ~= LocalPlayer then
+				local okE, en = pcall(isEnemy, p)
+				if okE and en then
+					local root = aliveRoot(p)
+					local hum = root and p.Character:FindFirstChildOfClass("Humanoid")
+					if hum and (not bestHP or hum.Health < bestHP) then
+						best, bestRoot, bestHP = p, root, hum.Health
 					end
 				end
 			end
@@ -597,8 +608,9 @@ local function buildMenu()
 			local r = aliveRoot(state.target)
 			if r and isEnemy(state.target) then return r, false end
 		end
-		local p, r = nearestEnemy(fromPos)
+		local p, r = nearestEnemy()
 		state.target = p
+		getgenv().HairCurTarget = p and p.Name or nil
 		return r, true
 	end
 
@@ -884,12 +896,14 @@ local function buildMenu()
 			task.wait(1)
 		end
 	end)
-	CombatBox:AddSlider("HairMaxRange", {
-		Text = "Target range (0=all)",
-		Default = 0, Min = 0, Max = 2000, Rounding = 0,
-		Callback = function(v) getgenv().HairMaxRange = v end,
-	})
-	getgenv().HairMaxRange = getgenv().HairMaxRange or 0
+	getgenv().HairMaxRange = 0
+	local tgtLabel = CombatBox:AddLabel("Target: -")
+	task.spawn(function()
+		while not menuUnloaded do
+			pcall(tgtLabel.SetText, tgtLabel, "Target: " .. tostring(getgenv().HairCurTarget or "none"))
+			task.wait(0.3)
+		end
+	end)
 
 
 	local RageBox = CombatTab:AddLeftGroupbox("Ragebot")
