@@ -16,8 +16,9 @@ local Config = {
     VoidSwayInterval    = 0.0001,         -- 0.1 ms requested; real rate is capped at one step per Heartbeat
     UnhittablePos       = 92822387363927272727628, -- used for X, Y and Z
     UnhittableCircle    = 29272828272827282772,    -- circle radius
-    OrbitCircle = { Offset = 5, Radius = 5, SpinDegPerSec = 1000, Follow = 1029828282828 },
-    OrbitRound  = { Height = 5, Radius = 2, SpinDegPerSec = 1000, Follow = 29282828288282 },
+    UnhittableSpin      = 1000,                    -- degrees per second
+    OrbitCircle = { Offset = 5, Radius = 5, SpinDegPerSec = 30, Follow = 1029828282828 },
+    OrbitRound  = { Height = 5, Radius = 2, SpinDegPerSec = 30, Follow = 29282828288282 },
     TpBehind    = { Offset = 5, Follow = 1028282828 },
     TpUnder     = { Offset = 2, Follow = 9999999999 },
     TpUp        = { Offset = 2, Follow = 9999999999 },
@@ -206,6 +207,16 @@ local function opponents()
             if r then list[#list + 1] = r end
         end
     end
+    if #list == 0 then
+        -- No match opponent found (radius/arena guess missed): fall back to every
+        -- living non-teammate so TP/Orbit still do something instead of nothing.
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if isEnemy(plr) then
+                local r = getRoot(plr)
+                if r then list[#list + 1] = r end
+            end
+        end
+    end
     table.sort(list, function(a, b) return (a.Parent and a.Parent.Name or "") < (b.Parent and b.Parent.Name or "") end) -- stable order
     return list
 end
@@ -311,6 +322,8 @@ VoidBox:AddLabel("Several can be on at once:\nthey take turns every frame.\nAll 
 local OrbitBox = Tabs.HvH:AddRightGroupbox("Orbit")
 OrbitBox:AddDropdown("OrbitMethod", { Text = "Method", Values = { "Circle", "Round" }, Default = 1, Multi = false,
     Tooltip = "Circle = behind enemy 5 studs, Round = above enemy 5 studs" })
+OrbitBox:AddInput("OrbitSpeed", { Text = "Spin speed (deg/sec)", Default = "30", Numeric = true, Finished = true,
+    Tooltip = "How fast Orbit circles the enemy. 360 = one full circle per second" })
 OrbitBox:AddToggle("OrbitToggle", { Text = "Orbit", Default = false,
     Tooltip = "Spins around one match opponent (next one when it dies)",
     Callback = function(v) playClick() notifyMode("Orbit", v) setModeState("OrbitToggle", v) end })
@@ -522,12 +535,16 @@ Modes.VoidToggle = function(root, hum, dt)
 end
 Modes.UnhittableToggle = function(root, hum, dt)
     hum.PlatformStand = false
-    local a = spinAngle(Config.OrbitCircle.SpinDegPerSec)
+    local a = spinAngle(Config.UnhittableSpin)
     -- keep the whole circle inside the safe box: center and radius each get half of it
     local half = Config.SafeCoord / 2
     local p = math.clamp(Config.UnhittablePos, -half, half)
     local r = math.min(Config.UnhittableCircle, half)
     setRoot(root, CFrame.new(p + math.cos(a) * r, p, p + math.sin(a) * r))
+end
+local function orbitSpeed(c)
+    local v = Options.OrbitSpeed and tonumber(Options.OrbitSpeed.Value)
+    return (v and v == v) and v or c.SpinDegPerSec
 end
 local orbitLock = newLock()
 Modes.OrbitToggle = function(root, hum, dt)
@@ -537,13 +554,13 @@ Modes.OrbitToggle = function(root, hum, dt)
     local tc = target.CFrame
     if Options.OrbitMethod.Value == "Circle" then
         local c = Config.OrbitCircle
-        local a = spinAngle(c.SpinDegPerSec)
+        local a = spinAngle(orbitSpeed(c))
         local center = (tc * CFrame.new(0, 0, c.Offset)).Position -- 5 studs behind back
         local pos = center + Vector3.new(math.cos(a) * c.Radius, 0, math.sin(a) * c.Radius)
         moveTo(root, CFrame.lookAt(pos, tc.Position), c.Follow, dt)
     else
         local c = Config.OrbitRound
-        local a = spinAngle(c.SpinDegPerSec)
+        local a = spinAngle(orbitSpeed(c))
         local pos = tc.Position + Vector3.new(math.cos(a) * c.Radius, c.Height, math.sin(a) * c.Radius)
         moveTo(root, CFrame.lookAt(pos, tc.Position), c.Follow, dt)
     end
