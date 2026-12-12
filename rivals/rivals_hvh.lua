@@ -34,11 +34,14 @@ Library.OutlineColor    = Color3.fromRGB(70, 35, 15)
 Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor)
 Library:UpdateColorsUsingRegistry()
 
-local Window = Library:CreateWindow({ Title = "🎃 Rivals | Halloween", Center = true, AutoShow = false })
+local Window = Library:CreateWindow({
+    Title = "🎃 Rivals 🦇 Halloween 👻", Center = true, AutoShow = true,
+    Size = UDim2.fromOffset(440, 360), TabPadding = 4, MenuFadeTime = 0.15,
+})
 local Tabs = {
-    Combat   = Window:AddTab("Combat"),
-    HvH      = Window:AddTab("HvH"),
-    Settings = Window:AddTab("Settings"),
+    HvH      = Window:AddTab("🎃 HvH"),
+    Combat   = Window:AddTab("🦇 Combat"),
+    Settings = Window:AddTab("👻 Settings"),
 }
 
 -- ===== Character helpers =====
@@ -114,23 +117,36 @@ local function setExclusive(name, on)
 end
 
 -- ===== UI =====
-Tabs.Combat:AddLeftGroupbox("Combat"):AddLabel("No combat features yet")
+Tabs.Combat:AddLeftGroupbox("🦇 Combat"):AddLabel("Empty: no combat features\nwere requested yet.", true)
 
-local VoidBox = Tabs.HvH:AddLeftGroupbox("Void")
+local VoidBox = Tabs.HvH:AddLeftGroupbox("💀 Void")
 VoidBox:AddToggle("VoidToggle", { Text = "Void", Default = false,
+    Tooltip = "TP to Y -999877627, sways left/right 98288278 studs",
     Callback = function(v) setExclusive("VoidToggle", v) end })
+VoidBox:AddLabel("TP deep under the map and\nshake left/right nonstop.", true)
+VoidBox:AddDivider()
 VoidBox:AddToggle("UnhittableToggle", { Text = "Unhittable Void", Default = false,
+    Tooltip = "TP to X=Y=Z 9.28e22, spins in giant circles",
     Callback = function(v) setExclusive("UnhittableToggle", v) end })
+VoidBox:AddLabel("TP super far away (x,y,z same)\nand spin in huge circles.", true)
+VoidBox:AddDivider()
+VoidBox:AddLabel("Turning a mode off puts you\nback where you started.", true)
 
-local OrbitBox = Tabs.HvH:AddRightGroupbox("Orbit")
-OrbitBox:AddDropdown("OrbitMethod", { Text = "Method", Values = { "Circle", "Round" }, Default = 1, Multi = false })
+local OrbitBox = Tabs.HvH:AddRightGroupbox("🌀 Orbit")
+OrbitBox:AddDropdown("OrbitMethod", { Text = "Method", Values = { "Circle", "Round" }, Default = 1, Multi = false,
+    Tooltip = "Circle = behind enemy 5 studs, Round = above enemy 5 studs" })
 OrbitBox:AddToggle("OrbitToggle", { Text = "Orbit", Default = false,
+    Tooltip = "Spins around the nearest enemy (not teammates)",
     Callback = function(v) setExclusive("OrbitToggle", v) end })
+OrbitBox:AddLabel("Circle: 5 studs behind enemy,\nspins around them fast.\nRound: 5 studs above enemy,\nspins 2-stud circles.", true)
 
-local TpBox = Tabs.HvH:AddRightGroupbox("Teleport")
-TpBox:AddDropdown("TpMethod", { Text = "Method", Values = { "Behind", "Under", "Up" }, Default = 1, Multi = false })
+local TpBox = Tabs.HvH:AddRightGroupbox("🕸️ Teleport")
+TpBox:AddDropdown("TpMethod", { Text = "Method", Values = { "Behind", "Under", "Up" }, Default = 1, Multi = false,
+    Tooltip = "Behind = 5 studs behind back, Under/Up = 2 studs, lying on belly" })
 TpBox:AddToggle("TpToggle", { Text = "TP", Default = false,
+    Tooltip = "Sticks to the nearest enemy (not teammates)",
     Callback = function(v) setExclusive("TpToggle", v) end })
+TpBox:AddLabel("Behind: stick 5 studs behind\nenemy's back.\nUnder: 2 studs under, belly.\nUp: 2 studs above, belly.", true)
 
 local MenuBox = Tabs.Settings:AddLeftGroupbox("Menu")
 MenuBox:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
