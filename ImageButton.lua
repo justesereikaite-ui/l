@@ -797,7 +797,7 @@ local function buildMenu()
 				-- CRASH GUARD: Roblox's engine hard-crashes on huge positions (well before
 				-- float32 overflow) and on NaN/inf; no pcall catches it. Cap every
 				-- teleport at 1e9 and drop non-finite values.
-				local MAX = 1e30
+				local MAX = 10 ^ (tonumber(getgenv().HairVoidPow) or 6)
 				local function sane(x)
 					if x ~= x or x == math.huge or x == -math.huge then return 0 end
 					return math.clamp(x, -MAX, MAX)
@@ -855,6 +855,13 @@ local function buildMenu()
 	modeToggle(HvHBox, "HairUV", "Unhittable Void")
 	modeToggle(HvHBox, "HairCounter", "UE Counter")
 	modeToggle(HvHBox, "HairNebu", "Nebu Counter")
+	HvHBox:AddSlider("HairVoidPow", {
+		Text = "Void max distance (10^x)",
+		Default = 6, Min = 3, Max = 26, Rounding = 0,
+		Callback = function(v) getgenv().HairVoidPow = v end,
+	})
+	getgenv().HairVoidPow = getgenv().HairVoidPow or 6
+	HvHBox:AddLabel("6 = safe. Higher = farther; crashes = too high")
 
 	local CombatBox = CombatTab:AddLeftGroupbox("Orbit")
 	CombatBox:AddDropdown("HairOrbitMethod", {
