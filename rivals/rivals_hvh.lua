@@ -6,6 +6,7 @@ local LocalPlayer = Players.LocalPlayer
 
 -- ===== Config: values exactly as requested =====
 local Config = {
+    SwitchEvery         = 0.0002, -- Orbit/TP: hop to next opponent (capped at once per frame)
     VoidY               = -999877627,
     VoidSwayStuds       = -98288278,      -- left/right amplitude
     VoidSwayInterval    = 0.0001,         -- 0.1 ms requested; real rate is capped at one step per Heartbeat
@@ -129,31 +130,71 @@ local function isEnemy(plr)
     return true
 end
 
-local function aliveEnemies()
-    local list = {}
+-- ===== Match detection =====
+-- Rivals runs many duels in one server. "Opponents" = enemies in YOUR arena:
+--  * if your character is parented to something other than workspace, opponents
+--    must share that parent (measured at runtime, nothing hardcoded);
+--  * and they must be within MatchRadius of where you stood when you turned a mode on.
+-- The roster is locked when the first mode turns on, so moving into the void or
+-- to another enemy doesn't change who counts as your opponent. It rebuilds
+-- automatically when every rostered opponent is dead/gone (next round).
+local Roster = {}            -- [Player] = true
+local rosterAnchor = nil     -- Vector3
+
+local function matchRadius()
+    local v = Options.MatchRadius and tonumber(Options.MatchRadius.Value)
+    return (v and v > 0) and v or 400
+end
+
+local function rebuildRoster()
+    table.clear(Roster)
+    local myRoot = getRoot(LocalPlayer)
+    local anchor = rosterAnchor or (myRoot and myRoot.Position)
+    if not anchor then return end
+    local myParent = LocalPlayer.Character and LocalPlayer.Character.Parent
+    local sameParentRule = myParent and myParent ~= workspace
+    local radius = matchRadius()
     for _, plr in ipairs(Players:GetPlayers()) do
         if isEnemy(plr) then
+            local r = getRoot(plr)
+            if r and (not sameParentRule or plr.Character.Parent == myParent)
+               and (r.Position - anchor).Magnitude <= radius then
+                Roster[plr] = true
+            end
+        end
+    end
+end
+
+local function opponents()
+    local list = {}
+    for plr in pairs(Roster) do
+        if plr.Parent == Players then
+            local r = getRoot(plr)
+            if r then list[#list + 1] = r end
+        else
+            Roster[plr] = nil
+        end
+    end
+    if #list == 0 then
+        rebuildRoster()
+        for plr in pairs(Roster) do
             local r = getRoot(plr)
             if r then list[#list + 1] = r end
         end
     end
+    table.sort(list, function(a, b) return a.Parent.Name < b.Parent.Name end) -- stable order
     return list
 end
 
-local function nearestEnemy()
-    local myRoot = getRoot(LocalPlayer)
-    if not myRoot then return end
-    local best, bestDist
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if isEnemy(plr) then
-            local r = getRoot(plr)
-            if r then
-                local d = (r.Position - myRoot.Position).Magnitude
-                if d == d and (not bestDist or d < bestDist) then best, bestDist = r, d end
-            end
-        end
-    end
-    return best
+-- Per-mode target cycling: with several opponents each mode hops to the next one
+-- every `every` seconds (capped at once per call/frame).
+local function newCycler(every) return { i = 0, t = 0, every = every or 0 } end
+local function pickTarget(cyc, dt)
+    local list = opponents()
+    if #list == 0 then return nil end
+    cyc.t += dt
+    if cyc.t >= cyc.every then cyc.t, cyc.i = 0, cyc.i + 1 end
+    return list[(cyc.i % #list) + 1]
 end
 
 -- Move toward goal at `speed` studs/s; huge speeds just snap.
@@ -176,7 +217,11 @@ local savedCFrame, swayDir = nil, 1
 local function setModeState(name, on)
     if on then
         local root = getRoot(LocalPlayer)
-        if root and not savedCFrame then savedCFrame = root.CFrame end
+        if root and not savedCFrame then
+            savedCFrame = root.CFrame
+            rosterAnchor = root.Position
+            rebuildRoster()
+        end
         pcall(function() workspace.FallenPartsDestroyHeight = 0/0 end) -- try to stop void kill; may be ignored
     else
         for _, t in ipairs(ModeToggles) do if Toggles[t] and Toggles[t].Value then return end end
@@ -186,7 +231,8 @@ local function setModeState(name, on)
             root.CFrame = savedCFrame
             root.AssemblyLinearVelocity = Vector3.zero
         end
-        savedCFrame = nil
+        savedCFrame, rosterAnchor = nil, nil
+        table.clear(Roster)
     end
 end
 
@@ -214,7 +260,7 @@ local OrbitBox = Tabs.HvH:AddRightGroupbox("Orbit")
 OrbitBox:AddDropdown("OrbitMethod", { Text = "Method", Values = { "Circle", "Round" }, Default = 1, Multi = false,
     Tooltip = "Circle = behind enemy 5 studs, Round = above enemy 5 studs" })
 OrbitBox:AddToggle("OrbitToggle", { Text = "Orbit", Default = false,
-    Tooltip = "Spins around the nearest enemy (not teammates)",
+    Tooltip = "Spins around your match opponents (hops between them if 2+)",
     Callback = function(v) playClick() notifyMode("Orbit", v) setModeState("OrbitToggle", v) end })
 OrbitBox:AddLabel("Circle: 5 studs behind enemy,\nspins around them fast.\nRound: 5 studs above enemy,\nspins 2-stud circles.", true)
 
@@ -222,21 +268,46 @@ local TpBox = Tabs.HvH:AddRightGroupbox("Teleport")
 TpBox:AddDropdown("TpMethod", { Text = "Method", Values = { "Behind", "Under", "Up" }, Default = 1, Multi = false,
     Tooltip = "Behind = 5 studs behind back, Under/Up = 2 studs, lying on belly" })
 TpBox:AddToggle("TpToggle", { Text = "TP", Default = false,
-    Tooltip = "Sticks to the nearest enemy (not teammates)",
+    Tooltip = "Sticks to your match opponents (hops between them if 2+)",
     Callback = function(v) playClick() notifyMode("TP", v) setModeState("TpToggle", v) end })
 TpBox:AddLabel("Behind: stick 5 studs behind\nenemy's back.\nUnder: 2 studs under, belly.\nUp: 2 studs above, belly.", true)
 
 local EvacBox = Tabs.HvH:AddLeftGroupbox("Evacuate")
-EvacBox:AddDropdown("EvacTarget", { Text = "Target", Values = { "All enemies", "Closest" }, Default = 1, Multi = false,
-    Tooltip = "All enemies = hops to the next enemy every 0.2 ms (once per frame)" })
 EvacBox:AddToggle("EvacuateToggle", { Text = "Evacuate", Default = false,
-    Tooltip = "5.60 studs under nearest enemy, jitters 6 studs left/right",
+    Tooltip = "5.60 studs under your match opponents, jitters 6 studs left/right",
     Callback = function(v) playClick() notifyMode("Evacuate", v) setModeState("EvacuateToggle", v) end })
-EvacBox:AddLabel("5.60 studs under enemies,\njitters 6 studs left/right.\nAll enemies: hops between\nevery enemy each frame.", true)
+EvacBox:AddLabel("5.60 studs under your match\nopponents, jitters 6 studs\nleft/right. 2+ opponents:\nhops between them.", true)
 
 local MenuBox = Tabs.Settings:AddLeftGroupbox("Menu")
 MenuBox:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
 MenuBox:AddButton("Unload", function() Library:Unload() end)
+
+local MatchBox = Tabs.Settings:AddRightGroupbox("Match")
+MatchBox:AddInput("MatchRadius", { Text = "Match radius (studs)", Default = "400", Numeric = true, Finished = true,
+    Tooltip = "Enemies farther than this from you are treated as another duel" })
+MatchBox:AddButton("Rescan opponents", function()
+    local root = getRoot(LocalPlayer)
+    if root and not savedCFrame then rosterAnchor = root.Position end
+    rebuildRoster()
+    if not savedCFrame then rosterAnchor = nil end
+end)
+local MatchStatus = MatchBox:AddLabel("Opponents: -", true)
+task.spawn(function()
+    while not Library.Unloaded do
+        local names = {}
+        if next(Roster) == nil and not savedCFrame then
+            -- preview who would be targeted right now
+            rebuildRoster()
+            for plr in pairs(Roster) do names[#names + 1] = plr.Name end
+            table.clear(Roster)
+        else
+            for plr in pairs(Roster) do names[#names + 1] = plr.Name end
+        end
+        MatchStatus:SetText(#names == 0 and "Opponents: none (not in a match?)"
+            or ("Opponents (" .. #names .. "):\n" .. table.concat(names, "\n")))
+        task.wait(0.5)
+    end
+end)
 Library.ToggleKeybind = Options.MenuKeybind
 
 ThemeManager:SetLibrary(Library)
@@ -387,8 +458,9 @@ Modes.UnhittableToggle = function(root, hum, dt)
     root.CFrame = CFrame.new(p + math.cos(a) * r, p, p + math.sin(a) * r)
     root.AssemblyLinearVelocity = Vector3.zero
 end
+local orbitCycle = newCycler(Config.SwitchEvery)
 Modes.OrbitToggle = function(root, hum, dt)
-    local target = nearestEnemy()
+    local target = pickTarget(orbitCycle, dt)
     if not target then return end
     hum.PlatformStand = false
     local tc = target.CFrame
@@ -405,8 +477,9 @@ Modes.OrbitToggle = function(root, hum, dt)
         moveTo(root, CFrame.lookAt(pos, tc.Position), c.Follow, dt)
     end
 end
+local tpCycle = newCycler(Config.SwitchEvery)
 Modes.TpToggle = function(root, hum, dt)
-    local target = nearestEnemy()
+    local target = pickTarget(tpCycle, dt)
     if not target then hum.PlatformStand = false return end
     local tc, m = target.CFrame, Options.TpMethod.Value
     if m == "Behind" then
@@ -422,18 +495,9 @@ Modes.TpToggle = function(root, hum, dt)
 end
 
 local evacDir = 1
-local evacIndex, evacClock = 0, 0
+local evacCycle = newCycler(Config.Evacuate.SwitchEvery)
 Modes.EvacuateToggle = function(root, hum, dt)
-    local target
-    if Options.EvacTarget.Value == "Closest" then
-        target = nearestEnemy()
-    else
-        local list = aliveEnemies()
-        if #list == 0 then return end
-        evacClock += dt
-        if evacClock >= Config.Evacuate.SwitchEvery then evacClock, evacIndex = 0, evacIndex + 1 end
-        target = list[(evacIndex % #list) + 1]
-    end
+    local target = pickTarget(evacCycle, dt)
     if not target then return end
     hum.PlatformStand = false
     evacDir = -evacDir
