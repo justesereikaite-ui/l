@@ -31,24 +31,80 @@ local Library = loadstring(libSrc)()
 local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
 local SaveManager  = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
 local Toggles, Options = getgenv().Toggles, getgenv().Options
+local UIS          = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 
--- Halloween palette
-Library.FontColor       = Color3.fromRGB(255, 225, 200)
-Library.MainColor       = Color3.fromRGB(22, 14, 10)
-Library.BackgroundColor = Color3.fromRGB(12, 8, 6)
-Library.AccentColor     = Color3.fromRGB(255, 117, 24)
-Library.OutlineColor    = Color3.fromRGB(70, 35, 15)
+-- ===== Assets (button image + click sound), cached through the executor's file API =====
+local ASSET_URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/loving-einstein-q0y96t/rivals/assets/"
+local ASSET_DIR = "RivalsHalloween/assets"
+local function loadAsset(name)
+    if not (writefile and isfile and getcustomasset) then return nil end
+    local ok, id = pcall(function()
+        if isfolder and not isfolder("RivalsHalloween") then makefolder("RivalsHalloween") end
+        if isfolder and not isfolder(ASSET_DIR) then makefolder(ASSET_DIR) end
+        local path = ASSET_DIR .. "/" .. name
+        if not isfile(path) then writefile(path, game:HttpGet(ASSET_URL .. name)) end
+        return getcustomasset(path)
+    end)
+    return ok and id or nil
+end
+local ButtonImage = loadAsset("button.png")
+local ClickSound  = loadAsset("click.mp3")
+
+local sfx = Instance.new("Sound")
+sfx.Volume = 0.8
+if ClickSound then sfx.SoundId = ClickSound end
+sfx.Parent = game:GetService("SoundService")
+local function playClick()
+    if ClickSound then sfx.TimePosition = 0 sfx:Play() end
+end
+
+-- Linoria's window drag only follows the mouse; this one also follows a finger.
+function Library:MakeDraggable(inst, cutoff)
+    inst.Active = true
+    local dragInput, startPos, startInputPos
+    inst.InputBegan:Connect(function(input)
+        local t = input.UserInputType
+        if t ~= Enum.UserInputType.MouseButton1 and t ~= Enum.UserInputType.Touch then return end
+        local relY = input.Position.Y - inst.AbsolutePosition.Y
+        if relY > (cutoff or 40) + 40 then return end -- +40 tolerates the topbar inset
+        dragInput, startPos, startInputPos = input, inst.Position, input.Position
+        local c; c = input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragInput = nil c:Disconnect() end
+        end)
+    end)
+    UIS.InputChanged:Connect(function(input)
+        if not dragInput then return end
+        if input ~= dragInput and input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+        local d = input.Position - startInputPos
+        inst.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+    end)
+end
+
+-- Halloween palette. Registered as a ThemeManager theme too, otherwise its
+-- LoadDefault() replaces it with Linoria's blue "Default" theme.
+local Halloween = {
+    FontColor = "ffe1c8", MainColor = "160e0a", AccentColor = "ff7518",
+    BackgroundColor = "0c0806", OutlineColor = "46230f",
+}
+Library.FontColor       = Color3.fromHex(Halloween.FontColor)
+Library.MainColor       = Color3.fromHex(Halloween.MainColor)
+Library.BackgroundColor = Color3.fromHex(Halloween.BackgroundColor)
+Library.AccentColor     = Color3.fromHex(Halloween.AccentColor)
+Library.OutlineColor    = Color3.fromHex(Halloween.OutlineColor)
 Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor)
 Library:UpdateColorsUsingRegistry()
+ThemeManager.BuiltInThemes["Halloween"] = { 0, Halloween }
+ThemeManager.DefaultTheme = "Halloween"
 
 local Window = Library:CreateWindow({
-    Title = "🎃 Rivals 🦇 Halloween 👻", Center = true, AutoShow = true,
+    Title = "Rivals | Halloween", Center = true, AutoShow = true,
     Size = UDim2.fromOffset(440, 360), TabPadding = 4, MenuFadeTime = 0.15,
 })
 local Tabs = {
-    HvH      = Window:AddTab("🎃 HvH"),
-    Combat   = Window:AddTab("🦇 Combat"),
-    Settings = Window:AddTab("👻 Settings"),
+    HvH      = Window:AddTab("HvH"),
+    Combat   = Window:AddTab("Combat"),
+    Settings = Window:AddTab("Settings"),
 }
 
 -- ===== Character helpers =====
@@ -124,35 +180,35 @@ local function setExclusive(name, on)
 end
 
 -- ===== UI =====
-Tabs.Combat:AddLeftGroupbox("🦇 Combat"):AddLabel("Empty: no combat features\nwere requested yet.", true)
+Tabs.Combat:AddLeftGroupbox("Combat"):AddLabel("Empty: no combat features\nwere requested yet.", true)
 
-local VoidBox = Tabs.HvH:AddLeftGroupbox("💀 Void")
+local VoidBox = Tabs.HvH:AddLeftGroupbox("Void")
 VoidBox:AddToggle("VoidToggle", { Text = "Void", Default = false,
     Tooltip = "TP to Y -999877627, sways left/right 98288278 studs",
-    Callback = function(v) setExclusive("VoidToggle", v) end })
+    Callback = function(v) playClick() setExclusive("VoidToggle", v) end })
 VoidBox:AddLabel("TP deep under the map and\nshake left/right nonstop.", true)
 VoidBox:AddDivider()
 VoidBox:AddToggle("UnhittableToggle", { Text = "Unhittable Void", Default = false,
     Tooltip = "TP to X=Y=Z 9.28e22, spins in giant circles",
-    Callback = function(v) setExclusive("UnhittableToggle", v) end })
+    Callback = function(v) playClick() setExclusive("UnhittableToggle", v) end })
 VoidBox:AddLabel("TP super far away (x,y,z same)\nand spin in huge circles.", true)
 VoidBox:AddDivider()
 VoidBox:AddLabel("Turning a mode off puts you\nback where you started.", true)
 
-local OrbitBox = Tabs.HvH:AddRightGroupbox("🌀 Orbit")
+local OrbitBox = Tabs.HvH:AddRightGroupbox("Orbit")
 OrbitBox:AddDropdown("OrbitMethod", { Text = "Method", Values = { "Circle", "Round" }, Default = 1, Multi = false,
     Tooltip = "Circle = behind enemy 5 studs, Round = above enemy 5 studs" })
 OrbitBox:AddToggle("OrbitToggle", { Text = "Orbit", Default = false,
     Tooltip = "Spins around the nearest enemy (not teammates)",
-    Callback = function(v) setExclusive("OrbitToggle", v) end })
+    Callback = function(v) playClick() setExclusive("OrbitToggle", v) end })
 OrbitBox:AddLabel("Circle: 5 studs behind enemy,\nspins around them fast.\nRound: 5 studs above enemy,\nspins 2-stud circles.", true)
 
-local TpBox = Tabs.HvH:AddRightGroupbox("🕸️ Teleport")
+local TpBox = Tabs.HvH:AddRightGroupbox("Teleport")
 TpBox:AddDropdown("TpMethod", { Text = "Method", Values = { "Behind", "Under", "Up" }, Default = 1, Multi = false,
     Tooltip = "Behind = 5 studs behind back, Under/Up = 2 studs, lying on belly" })
 TpBox:AddToggle("TpToggle", { Text = "TP", Default = false,
     Tooltip = "Sticks to the nearest enemy (not teammates)",
-    Callback = function(v) setExclusive("TpToggle", v) end })
+    Callback = function(v) playClick() setExclusive("TpToggle", v) end })
 TpBox:AddLabel("Behind: stick 5 studs behind\nenemy's back.\nUnder: 2 studs under, belly.\nUp: 2 studs above, belly.", true)
 
 local MenuBox = Tabs.Settings:AddLeftGroupbox("Menu")
@@ -169,21 +225,73 @@ SaveManager:SetFolder("RivalsHalloween/configs")
 SaveManager:BuildConfigSection(Tabs.Settings)
 ThemeManager:ApplyToTab(Tabs.Settings)
 
--- ===== Right-side toggle button =====
+-- ===== Open button: right side, draggable, image + click sound =====
 local gui = Instance.new("ScreenGui")
-gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset = "HalloweenToggle", false, true
+gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset, gui.DisplayOrder = "RivalsMenuButton", false, true, 999
 gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
 
-local btn = Instance.new("TextButton")
-btn.Size, btn.AnchorPoint = UDim2.fromOffset(42, 42), Vector2.new(1, 0.5)
-btn.Position = UDim2.new(1, -12, 0.5, 0)
-btn.BackgroundColor3, btn.TextColor3 = Color3.fromRGB(22, 14, 10), Color3.fromRGB(255, 117, 24)
-btn.Text, btn.TextSize, btn.Font, btn.AutoButtonColor = "🎃", 22, Enum.Font.GothamBold, true
+local BTN = 64
+local btn = Instance.new("ImageButton")
+btn.Size, btn.AnchorPoint = UDim2.fromOffset(BTN, BTN), Vector2.new(1, 0.5)
+btn.Position = UDim2.new(1, -14, 0.5, 0)
+btn.BackgroundColor3 = Color3.new(0, 0, 0)
+btn.AutoButtonColor = false
+btn.ScaleType = Enum.ScaleType.Fit
+btn.Image = ButtonImage or ""
 btn.Parent = gui
-Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 14)
 local stroke = Instance.new("UIStroke", btn)
-stroke.Color, stroke.Thickness = Color3.fromRGB(255, 117, 24), 1.5
-btn.MouseButton1Click:Connect(function() Library:Toggle() end)
+stroke.Thickness = 2
+stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+local scale = Instance.new("UIScale", btn)
+
+if not ButtonImage then -- executor has no getcustomasset: text fallback
+    local lbl = Instance.new("TextLabel")
+    lbl.Size, lbl.BackgroundTransparency = UDim2.fromScale(1, 1), 1
+    lbl.Text, lbl.Font, lbl.TextSize, lbl.TextColor3 = "HvH", Enum.Font.GothamBlack, 20, Color3.new(1, 1, 1)
+    lbl.Parent = btn
+end
+
+local function tween(obj, t, props)
+    TweenService:Create(obj, TweenInfo.new(t, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props):Play()
+end
+btn.MouseEnter:Connect(function() tween(scale, 0.15, { Scale = 1.08 }) end)
+btn.MouseLeave:Connect(function() tween(scale, 0.15, { Scale = 1 }) end)
+
+-- Tap = open/close menu; drag (> 8 px) = move button, no toggle.
+local pressInput, pressPos, btnStart, moved
+btn.InputBegan:Connect(function(input)
+    local t = input.UserInputType
+    if t ~= Enum.UserInputType.MouseButton1 and t ~= Enum.UserInputType.Touch then return end
+    pressInput, pressPos, btnStart, moved = input, input.Position, btn.Position, false
+    tween(scale, 0.08, { Scale = 0.88 })
+    local c; c = input.Changed:Connect(function()
+        if input.UserInputState ~= Enum.UserInputState.End then return end
+        c:Disconnect()
+        pressInput = nil
+        tween(scale, 0.25, { Scale = 1 })
+        if not moved then
+            playClick()
+            Library:Toggle()
+        end
+    end)
+end)
+UIS.InputChanged:Connect(function(input)
+    if not pressInput then return end
+    if input ~= pressInput and input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+    local d = input.Position - pressPos
+    if not moved and d.Magnitude < 8 then return end
+    moved = true
+    btn.Position = UDim2.new(btnStart.X.Scale, btnStart.X.Offset + d.X, btnStart.Y.Scale, btnStart.Y.Offset + d.Y)
+end)
+
+-- Border follows the menu accent color (change it in Settings > Themes) and pulses.
+local pulse = RunService.RenderStepped:Connect(function()
+    local a = (math.sin(os.clock() * 3) + 1) / 2
+    stroke.Color = Library.AccentColor
+    stroke.Transparency = 0.15 + a * 0.45
+    stroke.Thickness = 2 + a * 1.5
+end)
 
 -- ===== Main loop =====
 local conn = RunService.Heartbeat:Connect(function(dt)
@@ -239,6 +347,8 @@ end)
 
 Library:OnUnload(function()
     conn:Disconnect()
+    pulse:Disconnect()
+    sfx:Destroy()
     for _, t in ipairs(ModeToggles) do if Toggles[t] then Toggles[t].Value = false end end
     setExclusive(nil, false)
     gui:Destroy()
