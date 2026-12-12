@@ -119,13 +119,33 @@ local function getRoot(plr)
     if hum and root and hum.Health > 0 then return root, hum end
 end
 
--- Team check. Unverified for Rivals: uses Roblox Teams if the match sets them,
--- otherwise TeamColor; if neither differs, everyone else counts as an enemy (1v1 duels).
+-- Team check. How Rivals stores teams is not known yet, so it tries, in order:
+--  1. players you marked as teammates in Settings > Team (always wins);
+--  2. Roblox Teams / TeamColor, if the game sets them;
+--  3. any attribute whose name contains "team" on the Player or Character
+--     (compared against yours);
+-- otherwise the player counts as an enemy.
+local function teamAttr(inst)
+    if not inst then return nil end
+    for k, v in pairs(inst:GetAttributes()) do
+        if string.find(string.lower(k), "team", 1, true) then return k, v end
+    end
+end
+
 local function isEnemy(plr)
     if plr == LocalPlayer then return false end
+    local manual = Options.ManualTeammates and Options.ManualTeammates.Value
+    if type(manual) == "table" and manual[plr.Name] then return false end
     if LocalPlayer.Team and plr.Team then return plr.Team ~= LocalPlayer.Team end
     if LocalPlayer.Neutral == false and plr.Neutral == false then
         return plr.TeamColor ~= LocalPlayer.TeamColor
+    end
+    for _, pair in ipairs({ { LocalPlayer, plr }, { LocalPlayer.Character, plr.Character } }) do
+        local k, mine = teamAttr(pair[1])
+        if k and pair[2] then
+            local theirs = pair[2]:GetAttribute(k)
+            if theirs ~= nil then return theirs ~= mine end
+        end
     end
     return true
 end
@@ -281,6 +301,24 @@ EvacBox:AddLabel("5.60 studs under your match\nopponents, jitters 6 studs\nleft/
 local MenuBox = Tabs.Settings:AddLeftGroupbox("Menu")
 MenuBox:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
 MenuBox:AddButton("Unload", function() Library:Unload() end)
+
+local TeamBox = Tabs.Settings:AddLeftGroupbox("Team")
+TeamBox:AddDropdown("ManualTeammates", { Text = "Teammates (never target)", SpecialType = "Player", Multi = true,
+    Tooltip = "Pick your teammates here if the auto team check gets them wrong" })
+TeamBox:AddButton("Print team info (F9)", function()
+    print("==== Rivals team info ====")
+    for _, p in ipairs(Players:GetPlayers()) do
+        local a = {}
+        for k, v in pairs(p:GetAttributes()) do a[#a + 1] = k .. "=" .. tostring(v) end
+        local c = {}
+        if p.Character then for k, v in pairs(p.Character:GetAttributes()) do c[#c + 1] = k .. "=" .. tostring(v) end end
+        print(p.Name, p == LocalPlayer and "(ME)" or "", "enemy=" .. tostring(isEnemy(p)),
+            "Team=" .. tostring(p.Team), "Neutral=" .. tostring(p.Neutral),
+            "CharParent=" .. tostring(p.Character and p.Character.Parent and p.Character.Parent:GetFullName()),
+            "Attrs{" .. table.concat(a, ", ") .. "}", "CharAttrs{" .. table.concat(c, ", ") .. "}")
+    end
+    Library:Notify("Team info printed to F9 console", 2)
+end)
 
 local MatchBox = Tabs.Settings:AddRightGroupbox("Match")
 MatchBox:AddInput("MatchRadius", { Text = "Match radius (studs)", Default = "400", Numeric = true, Finished = true,
