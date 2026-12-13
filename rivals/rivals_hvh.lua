@@ -365,9 +365,17 @@ local function clampCoord(x)
     return math.clamp(x, -m, m)
 end
 -- Single place that writes the character's CFrame: rejects NaN/inf, clamps coords.
-local function setRoot(root, cf)
+-- raw = true (Void / Unhittable Void): exact requested coordinates, no cap and
+-- no kill-height floor; only NaN/inf is still rejected.
+local function setRoot(root, cf, raw)
     local p = cf.Position
     if not (finite(p.X) and finite(p.Y) and finite(p.Z)) then return false end
+    if raw then
+        root.CFrame = cf
+        root.AssemblyLinearVelocity  = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        return true
+    end
     local minY = workspace.FallenPartsDestroyHeight + Config.KillHeightMargin
     local y = math.max(clampCoord(p.Y), minY)
     root.CFrame = CFrame.new(clampCoord(p.X), y, clampCoord(p.Z)) * cf.Rotation
@@ -673,16 +681,13 @@ Modes.VoidToggle = function(root, hum, dt)
     swayDir = -swayDir
     hum.PlatformStand = false
     local base = savedCFrame and savedCFrame.Position or root.Position
-    setRoot(root, CFrame.new(base.X + Config.VoidSwayStuds * swayDir, Config.VoidY, base.Z))
+    setRoot(root, CFrame.new(base.X + Config.VoidSwayStuds * swayDir, Config.VoidY, base.Z), true)
 end
 Modes.UnhittableToggle = function(root, hum, dt)
     hum.PlatformStand = false
     local a = spinAngle(Config.UnhittableSpin)
-    -- keep the whole circle inside the safe box: center and radius each get half of it
-    local half = Config.SafeCoord / 2
-    local p = math.clamp(Config.UnhittablePos, -half, half)
-    local r = math.min(Config.UnhittableCircle, half)
-    setRoot(root, CFrame.new(p + math.cos(a) * r, p, p + math.sin(a) * r))
+    local p, r = Config.UnhittablePos, Config.UnhittableCircle
+    setRoot(root, CFrame.new(p + math.cos(a) * r, p, p + math.sin(a) * r), true)
 end
 local orbitLock = newLock()
 Modes.OrbitToggle = function(root, hum, dt)
