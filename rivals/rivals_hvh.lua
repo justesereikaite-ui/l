@@ -26,6 +26,7 @@ local Config = {
     TpBehind    = { Offset = 5, Follow = 1028282828 },
     TpUnder     = { Offset = 2, Follow = 9999999999 },
     TpUp        = { Offset = 2, Follow = 9999999999 },
+    SilentAim   = { Part = "Head", Size = 240, HideBig = true, Refresh = 0.25 },
     Evacuate    = { Under = 5.60, Sway = 6, Interval = 0.0000000000001, -- sway flip, capped at one per frame
                     Follow = 928282923838282828383838373737737373737373,
                     SwitchEvery = 0.0002 },                              -- 0.2 ms per enemy, capped at one per frame
@@ -439,7 +440,89 @@ local function notifyMode(label, on)
 end
 
 -- ===== UI =====
-Tabs.Combat:AddLeftGroupbox("Combat"):AddLabel("Empty: no combat features\nwere requested yet.", true)
+-- ===== Silent aim (hitbox expander) =====
+-- Enemy heads become 240x240x240 hitboxes on YOUR client, so your shots hit the
+-- head from almost anywhere. The big part is invisible; a normal-size copy of the
+-- head (face + look) is welded on so the enemy still looks normal.
+-- Only works if Rivals decides hits on the client; if the server re-checks hits
+-- against the real head, shots will not count (unverified).
+local Hitboxes = {} -- [BasePart] = { size, transparency, canCollide, massless, visual }
+
+local function restoreHitbox(part)
+    local h = Hitboxes[part]
+    if not h then return end
+    Hitboxes[part] = nil
+    if h.visual then h.visual:Destroy() end
+    if part.Parent then
+        part.Size, part.Transparency = h.size, h.transparency
+        part.CanCollide, part.Massless = h.canCollide, h.massless
+        for d, t in pairs(h.decals or {}) do if d.Parent then d.Transparency = t end end
+    end
+end
+
+local function expandHitbox(part)
+    if Hitboxes[part] then return end
+    local c = Config.SilentAim
+    local h = { size = part.Size, transparency = part.Transparency,
+                canCollide = part.CanCollide, massless = part.Massless }
+    if c.HideBig then
+        local ok, visual = pcall(function()
+            local v = part:Clone()
+            for _, d in ipairs(v:GetChildren()) do
+                if not (d:IsA("Decal") or d:IsA("SpecialMesh") or d:IsA("Texture")) then d:Destroy() end
+            end
+            v.Name = "SilentAimVisual"
+            v.Size, v.CanCollide, v.CanQuery, v.CanTouch, v.Massless, v.Anchored = part.Size, false, false, false, true, false
+            v.CFrame = part.CFrame
+            local w = Instance.new("WeldConstraint")
+            w.Part0, w.Part1, w.Parent = v, part, v
+            v.Parent = part.Parent
+            return v
+        end)
+        h.visual = ok and visual or nil
+        h.decals = {}
+        for _, d in ipairs(part:GetChildren()) do
+            if d:IsA("Decal") then h.decals[d] = d.Transparency d.Transparency = 1 end
+        end
+    end
+    Hitboxes[part] = h
+    part.Massless, part.CanCollide = true, false
+    part.Size = Vector3.new(c.Size, c.Size, c.Size)
+    if c.HideBig then part.Transparency = 1 end
+end
+
+local function restoreAllHitboxes()
+    for part in pairs(Hitboxes) do restoreHitbox(part) end
+end
+
+local SilentBox = Tabs.Combat:AddLeftGroupbox("Silent aim")
+SilentBox:AddToggle("SilentAimToggle", { Text = "Silent aim", Default = false,
+    Tooltip = "Enemy heads get a 240-stud invisible hitbox, look normal",
+    Callback = function(v) playClick() notifyMode("Silent aim", v) if not v then restoreAllHitboxes() end end })
+SilentBox:AddLabel("Part: Head\nHitbox: 240 studs, invisible\nEnemies only, look normal.", true)
+
+task.spawn(function()
+    while not Library.Unloaded do
+        pcall(function()
+            if Toggles.SilentAimToggle.Value then
+                local keep = {}
+                for _, plr in ipairs(Players:GetPlayers()) do
+                    if isEnemy(plr) and getRoot(plr) then
+                        local part = plr.Character:FindFirstChild(Config.SilentAim.Part)
+                        if part and part:IsA("BasePart") then
+                            expandHitbox(part)
+                            keep[part] = true
+                        end
+                    end
+                end
+                for part in pairs(Hitboxes) do
+                    if not keep[part] then restoreHitbox(part) end -- teammate now, dead or gone
+                end
+            end
+        end)
+        task.wait(Config.SilentAim.Refresh)
+    end
+end)
 
 local VoidBox = Tabs.HvH:AddLeftGroupbox("Void")
 VoidBox:AddToggle("VoidToggle", { Text = "Void", Default = false,
@@ -813,6 +896,7 @@ end)
 Library:OnUnload(function()
     conn:Disconnect()
     pulse:Disconnect()
+    restoreAllHitboxes()
     sfx:Destroy()
     for _, t in ipairs(ModeToggles) do if Toggles[t] then Toggles[t].Value = false end end
     setModeState(nil, false)
