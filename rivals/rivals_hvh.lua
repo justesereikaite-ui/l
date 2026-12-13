@@ -225,24 +225,34 @@ local function hudUpdate()
     end
 end
 
-local function isEnemy(plr)
-    if plr == LocalPlayer then return false end
+-- Returns enemy?, reason (reason is shown in HvH > Target debug).
+local function enemyReason(plr)
+    if plr == LocalPlayer then return false, "me" end
     local manual = Options.ManualTeammates and Options.ManualTeammates.Value
-    if type(manual) == "table" and manual[plr.Name] then return false end
+    if type(manual) == "table" and manual[plr.Name] then return false, "manual teammate" end
     hudUpdate()
-    if Hud.ok then return Hud.enemies[plr] == true end -- match HUD: only the other side
-    if LocalPlayer.Team and plr.Team then return plr.Team ~= LocalPlayer.Team end
+    if Hud.ok then
+        if Hud.enemies[plr] then return true, "HUD enemy side" end
+        return false, Hud.mates[plr] and "HUD my side" or "not on HUD"
+    end
+    if LocalPlayer.Team and plr.Team then
+        return plr.Team ~= LocalPlayer.Team, "Team " .. plr.Team.Name
+    end
     if LocalPlayer.Neutral == false and plr.Neutral == false then
-        return plr.TeamColor ~= LocalPlayer.TeamColor
+        return plr.TeamColor ~= LocalPlayer.TeamColor, "TeamColor " .. tostring(plr.TeamColor)
     end
     for _, pair in ipairs({ { LocalPlayer, plr }, { LocalPlayer.Character, plr.Character } }) do
         local k, mine = teamAttr(pair[1])
         if k and pair[2] then
             local theirs = pair[2]:GetAttribute(k)
-            if theirs ~= nil then return theirs ~= mine end
+            if theirs ~= nil then return theirs ~= mine, "attr " .. k .. "=" .. tostring(theirs) end
         end
     end
-    return true
+    return true, "no team info"
+end
+
+local function isEnemy(plr)
+    return (enemyReason(plr))
 end
 
 -- ===== Match detection =====
@@ -304,6 +314,16 @@ local function opponents()
         for plr in pairs(Roster) do
             local r = getRoot(plr)
             if r then list[#list + 1] = r end
+        end
+    end
+    if #list == 0 then
+        -- Roster guess (radius / arena folder) found nobody: use every enemy that
+        -- passes the team check, any distance.
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if isEnemy(plr) then
+                local r = getRoot(plr)
+                if r then list[#list + 1] = r end
+            end
         end
     end
     table.sort(list, function(a, b) return (a.Parent and a.Parent.Name or "") < (b.Parent and b.Parent.Name or "") end) -- stable order
@@ -425,6 +445,33 @@ TpBox:AddToggle("TpToggle", { Text = "TP", Default = false,
     Tooltip = "Sticks to one match opponent (next one when it dies)",
     Callback = function(v) playClick() notifyMode("TP", v) setModeState("TpToggle", v) end })
 TpBox:AddLabel("Behind: stick 5 studs behind\nenemy's back.\nUnder: 2 studs under, belly.\nUp: 2 studs above, belly.", true)
+
+local DebugBox = Tabs.HvH:AddRightGroupbox("Target debug")
+local DebugLabel = DebugBox:AddLabel("...", true)
+task.spawn(function()
+    while not Library.Unloaded do
+        pcall(function()
+            local myRoot = getRoot(LocalPlayer)
+            local lines = { "HUD: " .. (Hud.ok and "found" or "not found") .. " | executor: " .. executorName }
+            local n = 0
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr ~= LocalPlayer then
+                    n += 1
+                    if n > 12 then lines[#lines + 1] = "..." break end
+                    local enemy, why = enemyReason(plr)
+                    local r = getRoot(plr)
+                    local dist = (r and myRoot) and math.floor((r.Position - myRoot.Position).Magnitude) or nil
+                    lines[#lines + 1] = string.format("%s: %s (%s) %s", plr.Name,
+                        enemy and "ENEMY" or "team", why,
+                        r and (dist and (dist .. " studs") or "alive") or "NO ROOT/DEAD")
+                end
+            end
+            if not myRoot then lines[#lines + 1] = "YOU: no HumanoidRootPart/dead" end
+            DebugLabel:SetText(table.concat(lines, "\n"))
+        end)
+        task.wait(0.5)
+    end
+end)
 
 local EvacBox = Tabs.HvH:AddLeftGroupbox("Evacuate")
 EvacBox:AddToggle("EvacuateToggle", { Text = "Evacuate", Default = false,
