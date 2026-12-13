@@ -10,6 +10,7 @@ public final class Commands {
             "Shortcuts (anything else runs as a raw shell command):\n" +
             "  refresh rate <hz>        e.g. refresh rate 144\n" +
             "  refresh rate reset\n" +
+            "  refresh rate             show supported + current\n" +
             "  show fps on|off          refresh-rate overlay (dev option)\n" +
             "  brightness <0-255>\n" +
             "  brightness auto\n" +
@@ -29,6 +30,28 @@ public final class Commands {
             "  clear                    clear the screen\n" +
             "  help";
 
+    // Refresh rates the panel reports in its display modes, as integers.
+    static final String SUPPORTED =
+            "MODES=$(dumpsys display | grep -o 'fps=[0-9.]*' | cut -d= -f2 | awk '{printf \"%d\\n\", $1+0.5}' | sort -un | tr '\\n' ' '); ";
+    // What the display is actually running at right now.
+    static final String CURRENT =
+            "echo \"settings: peak=$(settings get system peak_refresh_rate) min=$(settings get system min_refresh_rate) samsung_mode=$(settings get secure refresh_rate_mode)\"; " +
+            "dumpsys display | grep -o -m1 'renderFrameRate [0-9.]*\\|mActiveRenderFrameRate=[0-9.]*\\|refreshRate=[0-9.]*' | head -1 | sed 's/^/active: /'";
+
+    /** Caps the request to the highest supported mode, sets AOSP + Samsung keys, then reports the active rate. */
+    static String refreshRateScript(int hz) {
+        return SUPPORTED +
+                "MAX=$(echo $MODES | tr ' ' '\\n' | sort -n | tail -1); " +
+                "echo \"supported: $MODES\"; " +
+                "T=" + hz + "; " +
+                "if [ -n \"$MAX\" ] && [ $T -gt $MAX ]; then echo \"$T Hz not supported by this screen, using max $MAX Hz\"; T=$MAX; fi; " +
+                "settings put system peak_refresh_rate $T.0; settings put system min_refresh_rate $T.0; " +
+                // Samsung One UI: 0 = standard (60), 1 = adaptive, 2 = high fixed. Absent on non-Samsung.
+                "if [ \"$(settings get secure refresh_rate_mode)\" != null ]; then " +
+                "  if [ $T -gt 60 ]; then settings put secure refresh_rate_mode 2; else settings put secure refresh_rate_mode 0; fi; fi; " +
+                "sleep 1; " + CURRENT;
+    }
+
     /** Returns the shell command to run, "" for help, or null for "clear". */
     public static String translate(String input) {
         String raw = input.trim();
@@ -38,16 +61,16 @@ public final class Commands {
         if (s.equals("help") || s.equals("?")) return "";
         if (s.equals("clear") || s.equals("cls")) return null;
 
+        if (s.equals("refresh rate") || s.equals("refresh rate modes") || s.equals("hz"))
+            return SUPPORTED + "echo \"supported: $MODES\"; " + CURRENT;
         if (s.startsWith("refresh rate ") || s.startsWith("refreshrate ") || s.startsWith("hz ")) {
             String v = a[a.length - 1].replace("hz", "");
             if (v.equals("reset"))
-                return "settings delete system peak_refresh_rate; settings delete system min_refresh_rate; echo reset";
+                return "settings delete system peak_refresh_rate; settings delete system min_refresh_rate; " +
+                        "settings put secure refresh_rate_mode 1 2>/dev/null; echo reset; " + CURRENT;
             float hz = Float.parseFloat(v);
             if (hz < 1 || hz > 1000) throw new IllegalArgumentException("refresh rate out of range");
-            String f = String.valueOf(hz);
-            return "settings put system peak_refresh_rate " + f +
-                    "; settings put system min_refresh_rate " + f +
-                    "; echo peak=$(settings get system peak_refresh_rate) min=$(settings get system min_refresh_rate)";
+            return refreshRateScript(Math.round(hz));
         }
         if (s.startsWith("show fps ")) {
             boolean on = a[2].equals("on");
