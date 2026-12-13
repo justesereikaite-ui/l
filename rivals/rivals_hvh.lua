@@ -61,15 +61,25 @@ local function loadAsset(name)
     end)
     return ok and id or nil
 end
-local ButtonImage = loadAsset("button.png")
-local ClickSound  = loadAsset("click.mp3")
+-- Custom assets are loaded AFTER the menu is built (see bottom), never during
+-- startup. On Delta the custom .mp3 through getcustomasset is skipped and a
+-- built-in Roblox click is used instead: custom audio assets are the top
+-- suspect for the instant crash there (unconfirmed).
+local executorName = "unknown"
+if identifyexecutor then
+    local ok, n = pcall(identifyexecutor)
+    if ok and n then executorName = tostring(n) end
+end
+local isDelta = string.find(string.lower(executorName), "delta", 1, true) ~= nil
+local BUILTIN_CLICK = "rbxasset://sounds/electronicpingshort.wav"
+local ButtonImage, ClickSound = nil, nil
 
 local sfx = Instance.new("Sound")
 sfx.Volume = 0.8
-if ClickSound then sfx.SoundId = ClickSound end
+sfx.SoundId = BUILTIN_CLICK
 sfx.Parent = game:GetService("SoundService")
 local function playClick()
-    if ClickSound then sfx.TimePosition = 0 sfx:Play() end
+    pcall(function() sfx.TimePosition = 0 sfx:Play() end)
 end
 
 -- Linoria's window drag only follows the mouse; this one also follows a finger.
@@ -498,7 +508,7 @@ btn.Position = UDim2.new(1, -14, 0.5, 0)
 btn.BackgroundColor3 = Color3.new(0, 0, 0)
 btn.AutoButtonColor = false
 btn.ScaleType = Enum.ScaleType.Fit
-btn.Image = ButtonImage or ""
+btn.Image = ""
 btn.Parent = gui
 Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 18)
 local stroke = Instance.new("UIStroke", btn)
@@ -506,11 +516,12 @@ stroke.Thickness = 2
 stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 local scale = Instance.new("UIScale", btn)
 
-if not ButtonImage then -- executor has no getcustomasset: text fallback
+local btnLabel do -- text shown until (or if never) the image loads
     local lbl = Instance.new("TextLabel")
     lbl.Size, lbl.BackgroundTransparency = UDim2.fromScale(1, 1), 1
     lbl.Text, lbl.Font, lbl.TextSize, lbl.TextColor3 = "HvH", Enum.Font.GothamBlack, 20, Color3.new(1, 1, 1)
     lbl.Parent = btn
+    btnLabel = lbl
 end
 
 local function tween(obj, t, props)
@@ -714,6 +725,20 @@ local conn = RunService.Heartbeat:Connect(function(dt)
         modeErrored[name] = true -- report once, don't spam every frame
         warn("[Rivals] " .. name .. " error: " .. tostring(err))
         Library:Notify(name .. " error, see F9", 3)
+    end
+end)
+
+-- Deferred asset loading: the menu is fully up before any getcustomasset call.
+task.delay(1, function()
+    if Library.Unloaded then return end
+    ButtonImage = loadAsset("button.png")
+    if ButtonImage and btn.Parent then
+        btn.Image = ButtonImage
+        if btnLabel then btnLabel:Destroy() btnLabel = nil end
+    end
+    if not isDelta then
+        ClickSound = loadAsset("click.mp3")
+        if ClickSound then sfx.SoundId = ClickSound end
     end
 end)
 
