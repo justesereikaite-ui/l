@@ -1,0 +1,88 @@
+package com.adele.adbshell;
+
+import java.util.Locale;
+
+/** Translates friendly commands ("refresh rate 144") into shell commands. Anything unknown is passed through raw. */
+public final class Commands {
+    private Commands() {}
+
+    public static final String HELP =
+            "Shortcuts (anything else runs as a raw shell command):\n" +
+            "  refresh rate <hz>        e.g. refresh rate 144\n" +
+            "  refresh rate reset\n" +
+            "  show fps on|off          refresh-rate overlay (dev option)\n" +
+            "  brightness <0-255>\n" +
+            "  brightness auto\n" +
+            "  animations <scale>|off   e.g. animations 0.5\n" +
+            "  dpi <value>|reset\n" +
+            "  resolution <WxH>|reset\n" +
+            "  timeout <seconds>        screen off timeout\n" +
+            "  dark mode on|off\n" +
+            "  battery saver on|off\n" +
+            "  wifi on|off\n" +
+            "  bluetooth on|off\n" +
+            "  kill <package>\n" +
+            "  open <package>\n" +
+            "  apps                     list user packages\n" +
+            "  battery                  battery info\n" +
+            "  reboot\n" +
+            "  clear                    clear the screen\n" +
+            "  help";
+
+    /** Returns the shell command to run, "" for help, or null for "clear". */
+    public static String translate(String input) {
+        String raw = input.trim();
+        String s = raw.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        String[] a = s.split(" ");
+
+        if (s.equals("help") || s.equals("?")) return "";
+        if (s.equals("clear") || s.equals("cls")) return null;
+
+        if (s.startsWith("refresh rate ") || s.startsWith("refreshrate ") || s.startsWith("hz ")) {
+            String v = a[a.length - 1].replace("hz", "");
+            if (v.equals("reset"))
+                return "settings delete system peak_refresh_rate; settings delete system min_refresh_rate; echo reset";
+            float hz = Float.parseFloat(v);
+            if (hz < 1 || hz > 1000) throw new IllegalArgumentException("refresh rate out of range");
+            String f = String.valueOf(hz);
+            return "settings put system peak_refresh_rate " + f +
+                    "; settings put system min_refresh_rate " + f +
+                    "; echo peak=$(settings get system peak_refresh_rate) min=$(settings get system min_refresh_rate)";
+        }
+        if (s.startsWith("show fps ")) {
+            boolean on = a[2].equals("on");
+            return "service call SurfaceFlinger 1034 i32 " + (on ? 1 : 0) + "; echo done";
+        }
+        if (a[0].equals("brightness") && a.length == 2) {
+            if (a[1].equals("auto")) return "settings put system screen_brightness_mode 1; echo auto";
+            int v = Integer.parseInt(a[1]);
+            if (v < 0 || v > 255) throw new IllegalArgumentException("brightness 0-255");
+            return "settings put system screen_brightness_mode 0; settings put system screen_brightness " + v + "; echo " + v;
+        }
+        if ((a[0].equals("animations") || a[0].equals("animation")) && a.length == 2) {
+            String v = a[1].equals("off") ? "0" : String.valueOf(Float.parseFloat(a[1]));
+            return "settings put global window_animation_scale " + v +
+                    "; settings put global transition_animation_scale " + v +
+                    "; settings put global animator_duration_scale " + v + "; echo " + v;
+        }
+        if (a[0].equals("dpi") && a.length == 2)
+            return a[1].equals("reset") ? "wm density reset; wm density" : "wm density " + Integer.parseInt(a[1]) + "; wm density";
+        if (a[0].equals("resolution") && a.length == 2) {
+            if (a[1].equals("reset")) return "wm size reset; wm size";
+            if (!a[1].matches("\\d+x\\d+")) throw new IllegalArgumentException("use WxH, e.g. 1080x2400");
+            return "wm size " + a[1] + "; wm size";
+        }
+        if (a[0].equals("timeout") && a.length == 2)
+            return "settings put system screen_off_timeout " + (Long.parseLong(a[1]) * 1000) + "; echo ok";
+        if (s.startsWith("dark mode ")) return "cmd uimode night " + (a[2].equals("on") ? "yes" : "no");
+        if (s.startsWith("battery saver ")) return "settings put global low_power " + (a[2].equals("on") ? 1 : 0) + "; echo ok";
+        if (a[0].equals("wifi") && a.length == 2) return "svc wifi " + (a[1].equals("on") ? "enable" : "disable") + "; echo ok";
+        if (a[0].equals("bluetooth") && a.length == 2) return "cmd bluetooth_manager " + (a[1].equals("on") ? "enable" : "disable") + "; echo ok";
+        if (a[0].equals("kill") && a.length == 2) return "am force-stop " + raw.split("\\s+")[1] + "; echo stopped";
+        if (a[0].equals("open") && a.length == 2) return "monkey -p " + raw.split("\\s+")[1] + " -c android.intent.category.LAUNCHER 1";
+        if (s.equals("apps")) return "pm list packages -3";
+        if (s.equals("battery")) return "dumpsys battery";
+
+        return raw;
+    }
+}
