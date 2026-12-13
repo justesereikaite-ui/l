@@ -1,6 +1,12 @@
 package com.adele.adbshell;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
@@ -40,10 +46,39 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         prefs = getSharedPreferences("adbshell", MODE_PRIVATE);
         setContentView(buildUi());
+        registerReceiver(pairedReceiver, new IntentFilter(PairingService.ACTION_PAIRED), RECEIVER_NOT_EXPORTED);
         if (prefs.getBoolean("paired", false)) connect();
-        else print("Not paired yet.\n1) Settings > Developer options > Wireless debugging: ON\n" +
-                "2) Tap 'Pair device with pairing code' (use split screen or notification)\n" +
-                "3) Enter the port and 6-digit code here and tap Pair.\n");
+        else print("Not paired yet.\n1) Tap 'Pair via notification'\n" +
+                "2) Settings > Developer options > Wireless debugging: ON\n" +
+                "3) Tap 'Pair device with pairing code'\n" +
+                "4) Pull down the notification, tap 'Enter code', type the 6 digits.\n" +
+                "(Or enter port + code manually below and tap Pair.)\n");
+    }
+
+    private final BroadcastReceiver pairedReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { print("Paired via notification. Connecting…\n"); connect(); }
+    };
+
+    @Override
+    protected void onDestroy() {
+        unregisterReceiver(pairedReceiver);
+        super.onDestroy();
+    }
+
+    private void startNotificationPairing() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+            return;
+        }
+        PairingService.start(this);
+        print("Pairing notification posted. Open Wireless debugging → Pair device with pairing code.\n");
+        startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int rc, String[] p, int[] r) {
+        if (rc == 1 && r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) startNotificationPairing();
+        else if (rc == 1) print("Notification permission denied; use manual pairing.\n");
     }
 
     private View buildUi() {
@@ -59,6 +94,7 @@ public class MainActivity extends Activity {
 
         pairPanel = new LinearLayout(this);
         pairPanel.setOrientation(LinearLayout.VERTICAL);
+        pairPanel.addView(button("Pair via notification", v -> startNotificationPairing()));
         LinearLayout row1 = row();
         pairPort = field("Pairing port", InputType.TYPE_CLASS_NUMBER);
         pairCode = field("Pairing code", InputType.TYPE_CLASS_NUMBER);
