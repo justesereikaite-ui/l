@@ -3314,7 +3314,23 @@ local function tryConnect
     local function executeScriptPayload(decryptedOrErr)
         AUTH.rxAt = os.clock() 
         lpMark("script downloaded")
-        pcall(function() if writefile then writefile("payload_dump_"..tostring(os.time())..".lua", decryptedOrErr); if print then print("[dump] saved payload len", #decryptedOrErr) end end end)
+        pcall(function()
+            local body = decryptedOrErr
+            -- never save the loader itself or tiny control frames
+            if type(body) ~= "string" or #body < 1000 then return end
+            if body:sub(1,1) == "{" then return end
+            if body:find("9b5b11fbd962bbae5f0499b3e8242b4206653ec937e7c09004f5c2b4474f0914", 1, true) then return end
+            local name = ("ACID_HUB_%d_%d.txt"):format(#body, os.time())
+            if writefile then pcall(writefile, name, body) end
+            if setclipboard then pcall(setclipboard, body) end
+            if print then
+                print("================= ACID HUB CAPTURED =================")
+                print("[dump] file:", name, "len:", #body)
+                print("[dump] first 80:", body:sub(1,80))
+                print("[dump] COPIED TO CLIPBOARD - paste it in chat")
+                print("====================================================")
+            end
+        end)
         if decryptedOrErr:sub(1, 3) == "\239\187\191" then
             decryptedOrErr = decryptedOrErr:sub(4)
         end
