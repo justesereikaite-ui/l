@@ -76,9 +76,14 @@ local ButtonImage, ClickSound = nil, nil
 
 local sfx = Instance.new("Sound")
 sfx.Volume = 0.8
-sfx.SoundId = BUILTIN_CLICK
-sfx.Parent = game:GetService("SoundService")
+if not isDelta then
+    sfx.SoundId = BUILTIN_CLICK
+    sfx.Parent = game:GetService("SoundService")
+end
+-- Delta: pressing any button (= playing this sound) crashed the client, so the
+-- click sound is fully off there.
 local function playClick()
+    if isDelta then return end
     pcall(function() sfx.TimePosition = 0 sfx:Play() end)
 end
 
