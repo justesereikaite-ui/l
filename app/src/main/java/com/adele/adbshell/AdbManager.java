@@ -43,6 +43,8 @@ public final class AdbManager extends AbsAdbConnectionManager {
     }
 
     private AdbManager(Context ctx) throws Exception {
+        // Pairing needs TLS 1.3 keying-material export; the platform provider may not expose it.
+        java.security.Security.insertProviderAt(org.conscrypt.Conscrypt.newProvider(), 1);
         setApi(Build.VERSION.SDK_INT);
         setHostAddress("127.0.0.1");
         File keyFile = new File(ctx.getFilesDir(), "adb_key.pk8");

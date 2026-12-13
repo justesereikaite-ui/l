@@ -99,7 +99,12 @@ public class PairingService extends Service {
                         .setContentIntent(openApp()).setAutoCancel(true).build());
                 stopSelf();
             } catch (Throwable t) {
-                update("Pairing failed: " + t.getMessage(), "Check the code and try again", pairingPort > 0);
+                android.util.Log.e("AdbShell", "pair failed", t);
+                Throwable root = t; while (root.getCause() != null) root = root.getCause();
+                String why = t.getClass().getSimpleName() + ": " + t.getMessage()
+                        + (root != t ? " / cause " + root.getClass().getSimpleName() + ": " + root.getMessage() : "");
+                getSharedPreferences("adbshell", MODE_PRIVATE).edit().putString("last_error", why).apply();
+                update("Pairing failed", why, pairingPort > 0);
             }
         });
     }
@@ -112,6 +117,7 @@ public class PairingService extends Service {
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
                 .setContentTitle(title).setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setOngoing(true).setOnlyAlertOnce(!withInput)
                 .setContentIntent(openApp())
                 .addAction(new Notification.Action.Builder(null, "Cancel",

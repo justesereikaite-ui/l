@@ -47,6 +47,8 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("adbshell", MODE_PRIVATE);
         setContentView(buildUi());
         registerReceiver(pairedReceiver, new IntentFilter(PairingService.ACTION_PAIRED), RECEIVER_NOT_EXPORTED);
+        String lastErr = prefs.getString("last_error", null);
+        if (lastErr != null) { print("Last pairing error: " + lastErr + "\n"); prefs.edit().remove("last_error").apply(); }
         if (prefs.getBoolean("paired", false)) connect();
         else print("Not paired yet.\n1) Tap 'Pair via notification'\n" +
                 "2) Settings > Developer options > Wireless debugging: ON\n" +
