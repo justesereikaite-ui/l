@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 local LocalPlayer = Players.LocalPlayer
 
 local CONFIG = {
+	TreeImage = "rbxassetid://0", -- PUT YOUR TREE DECAL/IMAGE ID HERE
 	ClickSound = "rbxasset://sounds/electronicpingshort.wav",
 	OpenSound = "rbxasset://sounds/electronicpingshort.wav",
 	ToggleKey = Enum.KeyCode.RightShift,
@@ -179,49 +180,22 @@ local function candyLine(parent, height, z)
 	return holder
 end
 
--- "Lapse Productions" Christmas text: alternating red / white letters, gold initials
-local function xmasRich(text)
-	local out, idx = {}, 0
-	for ch in text:gmatch(".") do
-		if ch == " " then
-			table.insert(out, " ")
-		else
-			idx += 1
-			local col
-			if idx == 1 or (out[#out] == " ") then col = "#FFD25A"
-			elseif idx % 2 == 0 then col = "#E8323C"
-			else col = "#FFFFFF" end
-			table.insert(out, string.format('<font color="%s">%s</font>', col, ch))
-		end
-	end
-	return table.concat(out)
-end
-
---==================== TOP BAR (Linoria watermark style) ====================
+--==================== TOP BAR ====================
 local barOuter, barInner = box({
 	AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6),
-	Size = UDim2.fromOffset(196, 22), Color = C.BarBg, InnerOutline = C.BarIn, ZIndex = 50, Parent = gui,
+	Size = UDim2.fromOffset(170, 20), Color = C.BarBg, InnerOutline = C.BarIn, ZIndex = 50, Parent = gui,
 })
-candyLine(barInner, 1, 53)
+new("Frame", { BackgroundColor3 = C.Accent, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 1), ZIndex = 53, Parent = barInner })
 
-local treeHolder = new("Frame", {
-	BackgroundTransparency = 1, Position = UDim2.fromOffset(3, 1), Size = UDim2.fromOffset(18, 18), ZIndex = 53, Parent = barInner,
+local tree = new("ImageLabel", {
+	BackgroundTransparency = 1, Image = CONFIG.TreeImage, ScaleType = Enum.ScaleType.Fit,
+	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(16, 16),
+	ZIndex = 54, Parent = barInner,
 })
-local tree = new("TextLabel", {
-	BackgroundTransparency = 1, Text = "🎄", TextScaled = true,
-	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1),
-	ZIndex = 54, Parent = treeHolder,
+label({
+	Text = 'Lapse <font color="#E8323C">Productions</font>', RichText = true, TextSize = 14,
+	Position = UDim2.fromOffset(22, 0), Size = UDim2.new(1, -24, 1, 0), ZIndex = 54, Parent = barInner,
 })
-new("Frame", {
-	BackgroundColor3 = C.BarIn, BorderSizePixel = 0, Position = UDim2.fromOffset(23, 4),
-	Size = UDim2.new(0, 1, 1, -8), ZIndex = 53, Parent = barInner,
-})
-local barText = label({
-	Text = xmasRich("Lapse Productions"), RichText = true, TextSize = 14,
-	Position = UDim2.fromOffset(29, 1), Size = UDim2.new(1, -33, 1, 0), ZIndex = 54, Parent = barInner,
-})
-barText.Font = Enum.Font.SourceSansBold
-barText.TextSize = 15
 
 local barButton = new("TextButton", {
 	BackgroundTransparency = 1, Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 60, Parent = barOuter,
@@ -415,10 +389,8 @@ local snowOn, snowRate, acc = true, 5, 0
 local flakes = {}
 local spin = 0
 local conn = RunService.RenderStepped:Connect(function(dt)
-	-- 3D-style spin around the vertical axis: squash X by cos(angle)
-	spin = (spin + dt * 3) % (math.pi * 2)
-	local c = math.cos(spin)
-	tree.Size = UDim2.fromScale(math.max(math.abs(c), 0.08), 1)
+	spin = (spin + dt * 120) % 360
+	tree.Rotation = spin
 
 
 	if winOuter.Visible and snowOn then
