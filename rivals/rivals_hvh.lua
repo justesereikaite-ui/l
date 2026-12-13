@@ -40,6 +40,17 @@ local MB1   = "Input%.UserInputType == Enum%.UserInputType%.MouseButton1"
 local NMB1  = "Input%.UserInputType ~= Enum%.UserInputType%.MouseButton1"
 local CLICK = "(Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch)"
 libSrc = libSrc:gsub(NMB1, "not " .. CLICK):gsub(MB1, CLICK)
+-- Linoria draws its own mouse cursor with Drawing.new every time the menu opens
+-- (on load and on every open/close). On phones there is no mouse, and Delta's
+-- Drawing is the suspect for the crash on load / on button press, so give the
+-- library a do-nothing Drawing on touch devices.
+if game:GetService("UserInputService").TouchEnabled then
+    libSrc = [[
+local Drawing = { new = function()
+    return setmetatable({}, { __index = function() return function() end end, __newindex = function() end })
+end }
+]] .. libSrc
+end
 local Library = loadstring(libSrc)()
 local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
 local SaveManager  = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
