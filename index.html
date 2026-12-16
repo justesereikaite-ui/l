@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image Button</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #0b0b0b; }
+  .image-button {
+    position: fixed;
+    left: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 72px;
+    height: 72px;
+    padding: 0;
+    border: 2px solid #3a1a1a;
+    border-radius: 6px;          /* square with only slightly softened corners */
+    background: #000 url("eye.jpg") center / cover no-repeat;
+    cursor: pointer;
+    transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
+  }
+  .image-button:hover { border-color: #8b2a2a; box-shadow: 0 0 14px rgba(160, 40, 40, .55); transform: translateY(-50%) scale(1.05); }
+  .image-button:active { transform: translateY(-50%) scale(.96); }
+  .image-button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+</style>
+</head>
+<body>
+  <button class="image-button" id="imgBtn" type="button" aria-label="Eye button"></button>
+  <script>
+    document.getElementById("imgBtn").addEventListener("click", () => {
+      console.log("button clicked");
+    });
+  </script>
+</body>
+</html>
