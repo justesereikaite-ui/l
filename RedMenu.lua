@@ -1,6 +1,6 @@
 --[[
     RedMenu.lua — Roblox executor script
-    Fixed (non-draggable) image button at the top-left; clicking it toggles a Linoria window.
+    Draggable image button (starts top-left); clicking it toggles a Linoria window.
     Tabs: Main, Combat, Visuals, Settings. Red theme.
 
     Needs executor functions: loadstring, game:HttpGet. Optional: gethui, writefile/readfile/isfile/getcustomasset
@@ -65,6 +65,7 @@ end
 local Window = Library:CreateWindow({
     Title = Config.WindowTitle,
     Center = true,
+    Size = UDim2.fromOffset(420, 340),
     AutoShow = false,
     TabPadding = 8,
     MenuFadeTime = 0.2,
@@ -77,37 +78,9 @@ local Tabs = {
     Settings = Window:AddTab("Settings"),
 }
 
-local function humanoid()
-    local char = LocalPlayer.Character
-    return char and char:FindFirstChildOfClass("Humanoid")
-end
-
--- Main: local-character movement values (restored when switched off)
-local Movement = Tabs.Main:AddLeftGroupbox("Movement")
-local defaults = {}
-
-Movement:AddToggle("WalkSpeedOn", { Text = "Custom walk speed", Default = false })
-Movement:AddSlider("WalkSpeed", { Text = "Walk speed", Default = 16, Min = 16, Max = 100, Rounding = 0 })
-Movement:AddToggle("JumpPowerOn", { Text = "Custom jump power", Default = false })
-Movement:AddSlider("JumpPower", { Text = "Jump power", Default = 50, Min = 50, Max = 200, Rounding = 0 })
-
-local heartbeat = RunService.Heartbeat:Connect(function()
-    local hum = humanoid()
-    if not hum then return end
-    if Toggles.WalkSpeedOn.Value then
-        defaults.WalkSpeed = defaults.WalkSpeed or hum.WalkSpeed
-        hum.WalkSpeed = Options.WalkSpeed.Value
-    elseif defaults.WalkSpeed then
-        hum.WalkSpeed, defaults.WalkSpeed = defaults.WalkSpeed, nil
-    end
-    if Toggles.JumpPowerOn.Value then
-        defaults.JumpPower = defaults.JumpPower or hum.JumpPower
-        hum.UseJumpPower = true
-        hum.JumpPower = Options.JumpPower.Value
-    elseif defaults.JumpPower then
-        hum.JumpPower, defaults.JumpPower = defaults.JumpPower, nil
-    end
-end)
+-- Main: nothing wired yet
+local MainInfo = Tabs.Main:AddLeftGroupbox("Main")
+MainInfo:AddLabel("No main features are wired yet.", true)
 
 -- Combat: no game-specific logic exists yet (nothing measured for any game), so the tab is intentionally empty.
 local CombatInfo = Tabs.Combat:AddLeftGroupbox("Combat")
@@ -175,7 +148,6 @@ button.AnchorPoint = Vector2.zero
 button.BackgroundColor3 = RedTheme.AccentColor
 button.AutoButtonColor = false
 button.Active = true
-button.Draggable = false -- deprecated property, kept false explicitly; no drag code exists anywhere
 button.ScaleType = Enum.ScaleType.Crop
 button.Parent = gui
 
@@ -202,17 +174,41 @@ stroke.Color = RedTheme.AccentColor
 stroke.Thickness = 2
 stroke.Parent = button
 
-button.MouseButton1Click:Connect(function() Library:Toggle() end)
+-- drag with mouse/touch; a press that moved less than DragThreshold px counts as a click
+local UserInputService = game:GetService("UserInputService")
+local DragThreshold = 6
+local dragStart, startPos, dragged
+
+button.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragStart, startPos, dragged = input.Position, button.Position, false
+    end
+end)
+
+local dragConn = UserInputService.InputChanged:Connect(function(input)
+    if not dragStart then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+    local delta = input.Position - dragStart
+    if dragged or delta.Magnitude >= DragThreshold then
+        dragged = true
+        button.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+local endConn = UserInputService.InputEnded:Connect(function(input)
+    if not dragStart then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        local wasDrag = dragged
+        dragStart = nil
+        if not wasDrag then Library:Toggle() end
+    end
+end)
 
 ---------------------------------------------------------------- cleanup (single path)
 Library:OnUnload(function()
-    heartbeat:Disconnect()
     fovConn:Disconnect()
-    local hum = humanoid()
-    if hum then
-        if defaults.WalkSpeed then hum.WalkSpeed = defaults.WalkSpeed end
-        if defaults.JumpPower then hum.JumpPower = defaults.JumpPower end
-    end
+    dragConn:Disconnect()
+    endConn:Disconnect()
     local cam = workspace.CurrentCamera
     if cam and defaultFov then cam.FieldOfView = defaultFov end
     gui:Destroy()
