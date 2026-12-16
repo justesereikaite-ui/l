@@ -5,32 +5,414 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Image Button</title>
 <style>
-  html, body { height: 100%; margin: 0; background: #0b0b0b; }
+  :root {
+    --accent: #ff7a1a;
+    --accent-rgb: 255, 122, 26;
+    --bg: #141414;
+    --bg2: #1c1c1c;
+    --bg3: #232323;
+    --line: #2e2e2e;
+    --text: #d8d2cb;
+    --dim: #8a8480;
+    --font: Consolas, "Cascadia Mono", "Courier New", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: #0b0b0b; overflow: hidden; font-family: var(--font); color: var(--text); user-select: none; }
+  body::before { /* faint vignette */
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,.65) 100%);
+  }
+
+  /* ---------- image button ---------- */
   .image-button {
-    position: fixed;
-    left: 16px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 72px;
-    height: 72px;
-    padding: 0;
-    border: 2px solid #3a1a1a;
-    border-radius: 6px;          /* square with only slightly softened corners */
+    position: fixed; left: 16px; top: 50%; transform: translateY(-50%);
+    width: 72px; height: 72px; padding: 0;
+    border: 2px solid #3a1a1a; border-radius: 6px;
     background: #000 url("eye.jpg") center / cover no-repeat;
-    cursor: pointer;
+    cursor: pointer; z-index: 30; overflow: visible;
     transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
   }
-  .image-button:hover { border-color: #8b2a2a; box-shadow: 0 0 14px rgba(160, 40, 40, .55); transform: translateY(-50%) scale(1.05); }
-  .image-button:active { transform: translateY(-50%) scale(.96); }
+  .image-button:hover { border-color: #8b2a2a; box-shadow: 0 0 14px rgba(160,40,40,.55); transform: translateY(-50%) scale(1.05); }
+  .image-button:active { transform: translateY(-50%) scale(.94); }
   .image-button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+  .image-button.on { border-color: var(--accent); animation: btnPulse 2s ease-in-out infinite; }
+  @keyframes btnPulse { 0%,100% { box-shadow: 0 0 10px rgba(var(--accent-rgb),.35); } 50% { box-shadow: 0 0 22px rgba(var(--accent-rgb),.8); } }
+  .image-button.flash { animation: btnFlash .45s ease-out; }
+  @keyframes btnFlash { 0% { filter: brightness(3) saturate(2); } 100% { filter: none; } }
+  .ring { position: fixed; width: 72px; height: 72px; border: 2px solid var(--accent); border-radius: 6px; pointer-events: none; z-index: 29; animation: ringOut .7s ease-out forwards; }
+  @keyframes ringOut { from { opacity: .9; transform: translateY(-50%) scale(1); } to { opacity: 0; transform: translateY(-50%) scale(2.6); } }
+
+  #fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 25; }
+
+  /* ---------- Linoria-style window ---------- */
+  .win {
+    position: fixed; left: 50%; top: 50%; width: 640px; height: 430px; max-width: 96vw; max-height: 94vh;
+    margin: -215px 0 0 -320px;
+    background: var(--bg); border: 1px solid #000; box-shadow: 0 0 0 1px var(--line), 0 18px 60px rgba(0,0,0,.8), 0 0 40px rgba(var(--accent-rgb), .12);
+    z-index: 20; display: none; flex-direction: column; overflow: hidden;
+  }
+  .win.show { display: flex; animation: winOpen .55s cubic-bezier(.2,1.3,.4,1) both; }
+  .win.hide { display: flex; animation: winClose .28s ease-in both; }
+  @keyframes winOpen {
+    0%   { opacity: 0; transform: translateX(var(--fromX, -300px)) scale(.05) rotate(-8deg); filter: brightness(4) blur(6px); }
+    45%  { opacity: 1; transform: scale(1.04) rotate(1deg); filter: brightness(2) blur(0); }
+    60%  { filter: brightness(.6); }
+    70%  { filter: brightness(1.6); }
+    80%  { filter: brightness(.8); }
+    100% { opacity: 1; transform: none; filter: none; }
+  }
+  @keyframes winClose { to { opacity: 0; transform: translateX(var(--fromX, -300px)) scale(.05) rotate(8deg); filter: brightness(3) blur(4px); } }
+  .win::after { /* accent top line */
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 6;
+    background: linear-gradient(90deg, transparent, var(--accent), #7b2cff, var(--accent), transparent);
+    background-size: 200% 100%; animation: topLine 3s linear infinite;
+  }
+  @keyframes topLine { to { background-position: 200% 0; } }
+
+  .titlebar { height: 28px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; background: var(--bg2); border-bottom: 1px solid var(--line); cursor: move; font-size: 13px; }
+  .titlebar .t { color: var(--text); letter-spacing: .5px; }
+  .titlebar .t b { color: var(--accent); text-shadow: 0 0 8px rgba(var(--accent-rgb), .8); animation: flick 4s infinite; }
+  @keyframes flick { 0%,92%,100% { opacity: 1; } 93% { opacity: .3; } 94% { opacity: 1; } 96% { opacity: .5; } 97% { opacity: 1; } }
+  .titlebar .x { cursor: pointer; color: var(--dim); padding: 2px 6px; }
+  .titlebar .x:hover { color: var(--accent); }
+
+  .tabs { flex: none; display: flex; gap: 2px; padding: 6px 8px 0; background: var(--bg2); border-bottom: 1px solid var(--line); position: relative; }
+  .tab { padding: 6px 16px; font: inherit; font-size: 12px; color: var(--dim); background: transparent; border: 1px solid transparent; border-bottom: 0; cursor: pointer; transition: color .15s, background .15s; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--accent); background: var(--bg); border-color: var(--line); text-shadow: 0 0 8px rgba(var(--accent-rgb), .6); }
+  .tabbar { position: absolute; bottom: -1px; height: 2px; background: var(--accent); box-shadow: 0 0 8px var(--accent); transition: left .3s cubic-bezier(.3,1.4,.5,1), width .3s ease; }
+
+  .body { flex: 1; position: relative; overflow: hidden; }
+  .panel { position: absolute; inset: 0; padding: 10px; display: none; gap: 10px; overflow: auto; }
+  .panel.active { display: flex; }
+  .panel.active .gb { animation: gbIn .45s cubic-bezier(.2,1,.3,1) both; }
+  .panel.active .gb:nth-child(2) { animation-delay: .08s; }
+  @keyframes gbIn { from { opacity: 0; transform: translateY(14px) skewX(-3deg); filter: blur(4px); } to { opacity: 1; transform: none; filter: none; } }
+  .col { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+  .gb { background: var(--bg2); border: 1px solid var(--line); position: relative; padding: 18px 10px 8px; }
+  .gb > .gt { position: absolute; left: 8px; top: -1px; padding: 0 4px; background: var(--bg2); font-size: 12px; color: var(--text); transform: translateY(-50%); }
+  .gb::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--accent); opacity: .85; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 7px 0; font-size: 12px; min-height: 18px; }
+  .row > span { color: var(--text); }
+
+  .tg { display: flex; align-items: center; gap: 7px; cursor: pointer; font-size: 12px; margin: 7px 0; }
+  .tg i { width: 13px; height: 13px; border: 1px solid #000; background: var(--bg3); box-shadow: 0 0 0 1px var(--line); position: relative; transition: background .15s, box-shadow .15s; flex: none; }
+  .tg.on i { background: var(--accent); box-shadow: 0 0 0 1px var(--line), 0 0 8px rgba(var(--accent-rgb), .8); }
+  .tg:hover i { box-shadow: 0 0 0 1px var(--accent); }
+  .tg.on i::after { content: ""; position: absolute; inset: -4px; border: 1px solid var(--accent); animation: tgPop .4s ease-out; opacity: 0; }
+  @keyframes tgPop { from { opacity: 1; transform: scale(.6); } to { opacity: 0; transform: scale(1.5); } }
+  .tg span { color: var(--dim); transition: color .15s; }
+  .tg.on span { color: var(--text); }
+
+  .sl { margin: 8px 0; font-size: 12px; }
+  .sl .h { display: flex; justify-content: space-between; color: var(--dim); margin-bottom: 3px; }
+  .sl .h em { font-style: normal; color: var(--accent); }
+  .sl .bar { height: 12px; background: var(--bg3); box-shadow: 0 0 0 1px var(--line); border: 1px solid #000; position: relative; cursor: ew-resize; }
+  .sl .fill { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #7b2cff, var(--accent)); }
+  .sl .fill::after { content: ""; position: absolute; right: -1px; top: -2px; bottom: -2px; width: 2px; background: #fff; opacity: .8; }
+
+  select, .btn { font: inherit; font-size: 12px; color: var(--text); background: var(--bg3); border: 1px solid #000; box-shadow: 0 0 0 1px var(--line); padding: 3px 6px; cursor: pointer; outline: none; }
+  select { min-width: 110px; }
+  select:hover, .btn:hover, select:focus { box-shadow: 0 0 0 1px var(--accent); }
+  .btn { width: 100%; margin: 4px 0; padding: 5px; text-align: center; transition: background .1s; }
+  .btn:active { background: rgba(var(--accent-rgb), .3); }
+  .kb { min-width: 70px; text-align: center; color: var(--accent); }
+  .note { font-size: 11px; color: var(--dim); margin: 6px 0 2px; line-height: 1.4; }
+
+  .win-fog { position: absolute; inset: 0; pointer-events: none; z-index: 4; opacity: .5;
+    background: radial-gradient(ellipse 60% 30% at 20% 100%, rgba(150,120,200,.22), transparent 70%), radial-gradient(ellipse 50% 30% at 80% 100%, rgba(var(--accent-rgb),.15), transparent 70%);
+    animation: fog 7s ease-in-out infinite alternate; }
+  body.nofog .win-fog { display: none; }
+  @keyframes fog { from { transform: translateX(-4%) scale(1.05); } to { transform: translateX(4%) scale(1.15); } }
+  .web { position: absolute; right: 0; top: 0; width: 90px; height: 90px; z-index: 5; pointer-events: none; opacity: .55; }
+  .bat { position: absolute; z-index: 40; font-size: 18px; pointer-events: none; animation: batFly linear forwards; filter: drop-shadow(0 0 4px #000); }
+  @keyframes batFly { from { transform: translate(0,0) scale(.8); } 50% { transform: translate(var(--mx), var(--my)) scale(1.1) rotate(8deg); } to { transform: translate(var(--ex), var(--ey)) scale(.8); } }
+  body.noanim .win, body.noanim .panel .gb, body.noanim .coords { animation-duration: .01s !important; }
+
+  /* ---------- position box ---------- */
+  .coords {
+    position: fixed; left: 16px; bottom: 16px; width: 214px; z-index: 15;
+    background: linear-gradient(180deg, rgba(28,28,28,.94), rgba(14,14,14,.94));
+    border: 1px solid #000; box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0,0,0,.7);
+    padding: 20px 12px 10px; overflow: hidden;
+    animation: coordsIn .8s cubic-bezier(.2,1.2,.3,1) both, coordsGlow 3s ease-in-out infinite 1s;
+  }
+  @keyframes coordsIn { from { opacity: 0; transform: translateY(40px) scaleY(.4); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+  @keyframes coordsGlow { 0%,100% { box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0,0,0,.7), 0 0 0 rgba(var(--accent-rgb),0); } 50% { box-shadow: 0 0 0 1px rgba(var(--accent-rgb),.5), 0 8px 24px rgba(0,0,0,.7), 0 0 18px rgba(var(--accent-rgb),.35); } }
+  .coords::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--accent); }
+  .coords::after { content: ""; position: absolute; left: 0; right: 0; height: 40%; top: -40%; background: linear-gradient(180deg, transparent, rgba(var(--accent-rgb),.12), transparent); animation: scan 3.2s linear infinite; pointer-events: none; }
+  @keyframes scan { to { top: 140%; } }
+  .coords .ch { position: absolute; left: 10px; top: 5px; right: 10px; display: flex; justify-content: space-between; font-size: 10px; letter-spacing: 2px; color: var(--dim); }
+  .coords .ch b { color: var(--accent); font-weight: normal; animation: flick 3.5s infinite; }
+  .cr { display: grid; grid-template-columns: 16px 1fr 70px; align-items: center; gap: 6px; font-size: 13px; margin: 5px 0; }
+  .cr .ax { color: var(--accent); font-weight: bold; text-shadow: 0 0 6px rgba(var(--accent-rgb), .8); }
+  .cr .tr { height: 4px; background: var(--bg3); position: relative; overflow: hidden; }
+  .cr .tr u { position: absolute; left: 0; top: 0; bottom: 0; width: 50%; background: linear-gradient(90deg, #7b2cff, var(--accent)); transition: none; }
+  .cr .v { text-align: right; font-variant-numeric: tabular-nums; color: #fff; }
+  .cr .v.glitch { animation: glitch .18s steps(2) infinite; }
+  @keyframes glitch { 0% { transform: translateX(-1px); color: #7b2cff; } 50% { transform: translateX(1px); color: var(--accent); } 100% { transform: none; color: #fff; } }
 </style>
 </head>
 <body>
-  <button class="image-button" id="imgBtn" type="button" aria-label="Eye button"></button>
-  <script>
-    document.getElementById("imgBtn").addEventListener("click", () => {
-      console.log("button clicked");
-    });
-  </script>
+  <canvas id="fx"></canvas>
+  <button class="image-button" id="imgBtn" type="button" aria-label="Open menu"></button>
+
+  <!-- Linoria-style menu -->
+  <div class="win" id="win">
+    <div class="win-fog"></div>
+    <svg class="web" viewBox="0 0 90 90" fill="none" stroke="#bbb" stroke-width=".7"><path d="M90 0 L0 0 M90 0 L0 20 M90 0 L0 45 M90 0 L20 90 M90 0 L45 90 M90 0 L90 90"/><path d="M70 0 Q68 18 90 22 M45 0 Q44 32 90 45 M20 0 Q22 48 90 68"/></svg>
+    <div class="titlebar" id="titlebar"><div class="t">🎃 <b>HALLOWEEN</b>.menu <span style="color:var(--dim)">| v1.0</span></div><div class="x" id="closeBtn">✕</div></div>
+    <div class="tabs" id="tabs"><div class="tabbar" id="tabbar"></div></div>
+    <div class="body" id="body"></div>
+  </div>
+
+  <!-- position box -->
+  <div class="coords" id="coords">
+    <div class="ch"><b>☠ POSITION</b><span id="cState">LIVE</span></div>
+    <div class="cr"><span class="ax">X</span><div class="tr"><u id="bx"></u></div><span class="v" id="vx">0.00</span></div>
+    <div class="cr"><span class="ax">Y</span><div class="tr"><u id="by"></u></div><span class="v" id="vy">0.00</span></div>
+    <div class="cr"><span class="ax">Z</span><div class="tr"><u id="bz"></u></div><span class="v" id="vz">0.00</span></div>
+  </div>
+
+<script>
+"use strict";
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+  /* ================= settings (persisted) ================= */
+  const KEY = "halloween.menu.v1";
+  const state = Object.assign({ sfx: true, volume: 60, anim: true, particles: true, fog: true, accent: "Pumpkin", bats: true }, JSON.parse(localStorage.getItem(KEY) || "{}"));
+  const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+
+  /* ================= SFX (WebAudio synth, no files) ================= */
+  let ac = null, master = null;
+  function audio() {
+    if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); master = ac.createGain(); master.connect(ac.destination); }
+    if (ac.state === "suspended") ac.resume();
+    master.gain.value = state.volume / 100;
+    return ac;
+  }
+  function tone(f0, f1, dur, type = "sine", vol = .3, delay = 0) {
+    if (!state.sfx) return;
+    const a = audio(), t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + .05);
+  }
+  function noise(dur, f0, f1, vol = .3, delay = 0) {
+    if (!state.sfx) return;
+    const a = audio(), t = a.currentTime + delay, n = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    const s = a.createBufferSource(), fl = a.createBiquadFilter(), g = a.createGain();
+    s.buffer = buf; fl.type = "bandpass"; fl.Q.value = 2; fl.frequency.setValueAtTime(f0, t); fl.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    s.connect(fl); fl.connect(g); g.connect(master); s.start(t);
+  }
+  const sfx = {
+    open()  { tone(70, 35, .7, "sine", .55); noise(.5, 300, 3000, .35); tone(220, 440, .5, "sawtooth", .08, .05); tone(466, 440, 1.1, "triangle", .12, .15); tone(659, 622, 1.2, "triangle", .08, .2); },
+    close() { noise(.35, 3000, 200, .3); tone(300, 60, .45, "sawtooth", .12); },
+    tab()   { tone(520, 300, .12, "square", .08); noise(.08, 2000, 800, .12); },
+    on()    { tone(330, 660, .12, "triangle", .2); },
+    off()   { tone(440, 220, .14, "triangle", .2); },
+    tick()  { tone(900, 700, .03, "square", .04); },
+    click() { tone(180, 90, .12, "square", .12); }
+  };
+
+  /* ================= VFX canvas ================= */
+  const cv = $("#fx"), cx = cv.getContext("2d");
+  const parts = [];
+  function resize() { cv.width = innerWidth; cv.height = innerHeight; }
+  addEventListener("resize", resize); resize();
+  function burst(x, y, n) {
+    if (!state.particles) return;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, s = 1 + Math.random() * 6;
+      parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 1.5, life: 1, decay: .012 + Math.random() * .02, r: 1.5 + Math.random() * 3, hue: Math.random() < .25 ? 270 : 25 + Math.random() * 20 });
+    }
+  }
+  let menuOpen = false;
+  function loop() {
+    cx.clearRect(0, 0, cv.width, cv.height);
+    if (menuOpen && state.particles && Math.random() < .5) { // rising embers
+      parts.push({ x: Math.random() * cv.width, y: cv.height + 5, vx: (Math.random() - .5) * .6, vy: -(.6 + Math.random() * 1.4), life: 1, decay: .004 + Math.random() * .004, r: 1 + Math.random() * 2, hue: 20 + Math.random() * 25 });
+    }
+    cx.globalCompositeOperation = "lighter";
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i]; p.x += p.vx; p.y += p.vy; p.vy += .03; p.life -= p.decay;
+      if (p.life <= 0) { parts.splice(i, 1); continue; }
+      cx.fillStyle = `hsla(${p.hue},100%,55%,${p.life})`;
+      cx.beginPath(); cx.arc(p.x, p.y, p.r * p.life + .3, 0, 6.283); cx.fill();
+    }
+    cx.globalCompositeOperation = "source-over";
+    if (parts.length > 600) parts.splice(0, parts.length - 600);
+    requestAnimationFrame(loop);
+  }
+  loop();
+
+  function spawnBats() {
+    if (!state.bats) return;
+    for (let i = 0; i < 5; i++) {
+      const b = document.createElement("div"); b.className = "bat"; b.textContent = "🦇";
+      const dir = Math.random() < .5 ? -1 : 1, y0 = 40 + Math.random() * (innerHeight - 160), dur = 2.2 + Math.random() * 2;
+      b.style.left = (dir > 0 ? -40 : innerWidth + 40) + "px"; b.style.top = y0 + "px";
+      b.style.setProperty("--mx", dir * innerWidth * .5 + "px"); b.style.setProperty("--my", (Math.random() * 120 - 60) + "px");
+      b.style.setProperty("--ex", dir * (innerWidth + 80) + "px"); b.style.setProperty("--ey", (Math.random() * 200 - 100) + "px");
+      b.style.animationDuration = dur + "s"; b.style.animationDelay = (i * .2) + "s";
+      document.body.appendChild(b); setTimeout(() => b.remove(), (dur + 1.2) * 1000);
+    }
+  }
+
+  /* ================= accent themes ================= */
+  const accents = { Pumpkin: [255, 122, 26], Violet: [150, 80, 255], Blood: [220, 30, 50], Toxic: [120, 230, 40] };
+  function applyTheme() {
+    const [r, g, b] = accents[state.accent] || accents.Pumpkin, root = document.documentElement.style;
+    root.setProperty("--accent", `rgb(${r},${g},${b})`); root.setProperty("--accent-rgb", `${r},${g},${b}`);
+    document.body.classList.toggle("nofog", !state.fog); document.body.classList.toggle("noanim", !state.anim);
+  }
+
+  /* ================= menu definition ================= */
+  const ui = JSON.parse(localStorage.getItem(KEY + ".ui") || "{}");
+  const saveUI = () => localStorage.setItem(KEY + ".ui", JSON.stringify(ui));
+  const T = (id, label, def, onChange) => ({ t: "toggle", id, label, def, onChange });
+  const S = (id, label, min, max, def, onChange, suf = "") => ({ t: "slider", id, label, min, max, def, onChange, suf });
+  const D = (id, label, opts, def, onChange) => ({ t: "drop", id, label, opts, def, onChange });
+  const K = (id, label, def) => ({ t: "key", id, label, def });
+  const B = (label, fn) => ({ t: "btn", label, fn });
+  const N = (text) => ({ t: "note", text });
+
+  const tabs = {
+    "HvH": [
+      ["Anti-Aim", [T("aa", "Enable anti-aim", false), D("pitch", "Pitch", ["Down", "Up", "Zero", "Jitter"], "Down"), D("yaw", "Yaw", ["Static", "Spin", "Jitter", "Backward"], "Spin"), S("spin", "Spin speed", 1, 100, 35), T("desync", "Desync", false)]],
+      ["Exploits", [T("dt", "Double tap", false), T("fl", "Fake lag", false), S("fllimit", "Fake lag limit", 1, 14, 6), T("res", "Resolver", false), K("rbkey", "Ragebot key", "MB5")]]
+    ],
+    "Combat": [
+      ["Aim assist", [T("aim", "Enable", false), S("fov", "FOV", 1, 180, 60, null, "°"), S("smooth", "Smoothing", 0, 100, 40, null, "%"), D("part", "Target part", ["Head", "Torso", "Nearest"], "Head"), T("vis", "Visible check", true), K("aimkey", "Aim key", "MB2")]],
+      ["Trigger / Recoil", [T("trig", "Triggerbot", false), S("tdelay", "Delay", 0, 300, 40, null, " ms"), T("rcs", "Recoil compensation", false), S("rcsamt", "Strength", 0, 100, 50, null, "%")]]
+    ],
+    "Visuals": [
+      ["ESP", [T("box", "Box", true), T("name", "Name", true), T("hp", "Health bar", true), T("dist", "Distance", false), T("skel", "Skeleton", false), T("chams", "Chams", false)]],
+      ["World", [S("cfov", "Camera FOV", 30, 120, 70, null, "°"), T("fogt", "Spooky fog (live)", true, v => { state.fog = v; save(); applyTheme(); }), T("batt", "Bats (live)", true, v => { state.bats = v; save(); }), N("Fog and bats are wired to this page. The rest of the toggles only store their state.")]]
+    ],
+    "Settings": [
+      ["Menu", [K("menukey", "Menu key", "RightShift"), D("acc", "Accent", Object.keys(accents), state.accent, v => { state.accent = v; save(); applyTheme(); }), T("sfxt", "Sound effects", state.sfx, v => { state.sfx = v; save(); }), S("vol", "Volume", 0, 100, state.volume, v => { state.volume = v; save(); }, "%")]],
+      ["Effects / Config", [T("animt", "Animations", state.anim, v => { state.anim = v; save(); applyTheme(); }), T("partt", "Particles", state.particles, v => { state.particles = v; save(); }), B("Save config", () => { saveUI(); }), B("Reset config", () => { localStorage.removeItem(KEY + ".ui"); localStorage.removeItem(KEY); location.reload(); })]]
+    ]
+  };
+
+  /* ================= build menu ================= */
+  const tabsEl = $("#tabs"), bodyEl = $("#body"), bar = $("#tabbar");
+  const tabBtns = {}, panels = {};
+
+  function build(item, host) {
+    if (item.t === "note") { const n = document.createElement("div"); n.className = "note"; n.textContent = item.text; host.append(n); return; }
+    if (item.t === "btn") { const b = document.createElement("button"); b.className = "btn"; b.textContent = item.label; b.onclick = () => { sfx.click(); item.fn(); }; host.append(b); return; }
+    const get = () => (item.id in ui ? ui[item.id] : item.def), set = v => { ui[item.id] = v; };
+    if (item.t === "toggle") {
+      const el = document.createElement("div"); el.className = "tg" + (get() ? " on" : ""); el.innerHTML = `<i></i><span>${item.label}</span>`;
+      el.onclick = () => { const v = !get(); set(v); el.classList.remove("on"); void el.offsetWidth; el.classList.toggle("on", v); v ? sfx.on() : sfx.off(); item.onChange && item.onChange(v); };
+      host.append(el); if (item.onChange) item.onChange(get());
+    } else if (item.t === "slider") {
+      const el = document.createElement("div"); el.className = "sl"; el.innerHTML = `<div class="h"><span>${item.label}</span><em></em></div><div class="bar"><div class="fill"></div></div>`;
+      const barEl = $(".bar", el), fill = $(".fill", el), val = $("em", el);
+      const paint = () => { const v = get(); fill.style.width = ((v - item.min) / (item.max - item.min) * 100) + "%"; val.textContent = v + item.suf; };
+      const drag = e => { const r = barEl.getBoundingClientRect(), v = Math.round(item.min + clamp((e.clientX - r.left) / r.width, 0, 1) * (item.max - item.min)); if (v !== get()) { set(v); paint(); sfx.tick(); item.onChange && item.onChange(v); } };
+      barEl.onpointerdown = e => { barEl.setPointerCapture(e.pointerId); drag(e); barEl.onpointermove = drag; };
+      barEl.onpointerup = () => { barEl.onpointermove = null; };
+      paint(); host.append(el);
+    } else if (item.t === "drop") {
+      const el = document.createElement("div"); el.className = "row"; el.innerHTML = `<span>${item.label}</span>`;
+      const sel = document.createElement("select"); item.opts.forEach(o => { const op = document.createElement("option"); op.textContent = o; sel.append(op); });
+      sel.value = get(); sel.onchange = () => { set(sel.value); sfx.tab(); item.onChange && item.onChange(sel.value); };
+      el.append(sel); host.append(el);
+    } else if (item.t === "key") {
+      const el = document.createElement("div"); el.className = "row"; el.innerHTML = `<span>${item.label}</span>`;
+      const b = document.createElement("button"); b.className = "btn kb"; b.style.width = "auto"; b.textContent = "[" + get() + "]";
+      b.onclick = () => { b.textContent = "[ ... ]"; sfx.click(); const h = e => { e.preventDefault(); e.stopPropagation(); set(e.code.replace(/^Key|^Digit/, "")); b.textContent = "[" + get() + "]"; removeEventListener("keydown", h, true); sfx.on(); }; addEventListener("keydown", h, true); };
+      el.append(b); host.append(el);
+    }
+  }
+
+  Object.entries(tabs).forEach(([name, groups], idx) => {
+    const tb = document.createElement("button"); tb.className = "tab"; tb.textContent = name; tabBtns[name] = tb; tabsEl.append(tb);
+    const p = document.createElement("div"); p.className = "panel"; panels[name] = p; bodyEl.append(p);
+    const cols = [document.createElement("div"), document.createElement("div")]; cols.forEach(c => { c.className = "col"; p.append(c); });
+    groups.forEach(([title, items], gi) => { const g = document.createElement("div"); g.className = "gb"; g.innerHTML = `<div class="gt">${title}</div>`; items.forEach(it => build(it, g)); cols[gi % 2].append(g); });
+    tb.onclick = () => selectTab(name, true);
+  });
+
+  let current = null;
+  function selectTab(name, sound) {
+    if (name === current) return;
+    current = name;
+    Object.keys(tabs).forEach(n => { tabBtns[n].classList.toggle("active", n === name); panels[n].classList.toggle("active", n === name); });
+    bar.style.left = tabBtns[name].offsetLeft + "px"; bar.style.width = tabBtns[name].offsetWidth + "px";
+    if (sound) sfx.tab();
+  }
+
+  /* ================= open / close ================= */
+  const win = $("#win"), btn = $("#imgBtn");
+  function setOrigin() { const r = btn.getBoundingClientRect(), w = win.getBoundingClientRect(); win.style.setProperty("--fromX", (r.left + r.width / 2 - (innerWidth / 2)) + "px"); }
+  function openMenu() {
+    menuOpen = true; win.classList.remove("hide"); win.classList.add("show"); btn.classList.add("on"); setOrigin();
+    current = null; selectTab(Object.keys(tabs)[0], false);
+    sfx.open(); spawnBats();
+    const r = btn.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2, 60);
+  }
+  function closeMenu() {
+    menuOpen = false; btn.classList.remove("on"); win.classList.remove("show"); win.classList.add("hide"); sfx.close(); setOrigin();
+    setTimeout(() => { if (!menuOpen) win.classList.remove("hide"); }, state.anim ? 290 : 20);
+  }
+  const isOpen = () => menuOpen;
+  const toggleMenu = () => (isOpen() ? closeMenu() : openMenu());
+
+  btn.addEventListener("click", () => {
+    const r = btn.getBoundingClientRect(), cxp = r.left + r.width / 2, cyp = r.top + r.height / 2;
+    const ring = document.createElement("div"); ring.className = "ring"; ring.style.left = r.left + "px"; ring.style.top = cyp + "px";
+    document.body.append(ring); ring.addEventListener("animationend", () => ring.remove());
+    btn.classList.remove("flash"); void btn.offsetWidth; btn.classList.add("flash");
+    burst(cxp, cyp, 40); sfx.click();
+    toggleMenu();
+  });
+  $("#closeBtn").onclick = () => isOpen() && closeMenu();
+  addEventListener("keydown", e => {
+    if (e.code === "ShiftRight" && !e.repeat) toggleMenu();
+    else if (e.code === "Escape" && isOpen()) closeMenu();
+  });
+
+  // drag by title bar
+  (() => {
+    const tb = $("#titlebar"); let dx = 0, dy = 0, drag = false;
+    tb.onpointerdown = e => { if (e.target.id === "closeBtn") return; const r = win.getBoundingClientRect(); win.style.margin = "0"; win.style.left = r.left + "px"; win.style.top = r.top + "px"; dx = e.clientX - r.left; dy = e.clientY - r.top; drag = true; tb.setPointerCapture(e.pointerId); };
+    tb.onpointermove = e => { if (!drag) return; win.style.left = clamp(e.clientX - dx, 0, innerWidth - 60) + "px"; win.style.top = clamp(e.clientY - dy, 0, innerHeight - 30) + "px"; };
+    tb.onpointerup = () => { drag = false; };
+  })();
+
+  /* ================= position box ================= */
+  // DEMO SOURCE: X/Y = pointer position (px), Z = accumulated mouse-wheel depth.
+  // There is no game attached; swap `target` for real coordinates when a source exists.
+  const target = { x: 0, y: 0, z: 0 }, shown = { x: 0, y: 0, z: 0 };
+  addEventListener("pointermove", e => { target.x = e.clientX; target.y = e.clientY; });
+  addEventListener("wheel", e => { target.z = clamp(target.z - e.deltaY * .25, -500, 500); }, { passive: true });
+  const els = { x: [$("#vx"), $("#bx")], y: [$("#vy"), $("#by")], z: [$("#vz"), $("#bz")] };
+  const range = { x: () => [0, innerWidth], y: () => [0, innerHeight], z: () => [-500, 500] };
+  const stateEl = $("#cState");
+  function tickCoords() {
+    let speed = 0;
+    for (const k of ["x", "y", "z"]) {
+      const d = target[k] - shown[k]; shown[k] += d * .14; speed += Math.abs(d);
+      const [lo, hi] = range[k](), [v, b] = els[k];
+      v.textContent = shown[k].toFixed(2); b.style.width = clamp((shown[k] - lo) / (hi - lo) * 100, 0, 100) + "%";
+      v.classList.toggle("glitch", Math.abs(d) > 40);
+    }
+    stateEl.textContent = speed > 8 ? "MOVING" : "IDLE";
+    requestAnimationFrame(tickCoords);
+  }
+  tickCoords();
+
+  applyTheme();
+})();
+</script>
 </body>
 </html>
