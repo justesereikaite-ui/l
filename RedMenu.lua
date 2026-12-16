@@ -13,7 +13,7 @@ local Config = {
 
     -- Button image. Set ImageUrl to a direct link to assets/button.jpg (e.g. its raw GitHub URL once pushed).
     -- nil = unset. Alternatively drop button.jpg into your executor's workspace folder; it is used if present.
-    ImageUrl  = nil,
+    ImageUrl  = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/bold-rubin-qitpyk/assets/button.jpg",
     ImageFile = "RedMenu_button.jpg",
 
     ButtonSize     = 56,
