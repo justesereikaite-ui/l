@@ -71,6 +71,21 @@ function Calc.RedirectDirection(origin, aim, direction)
     return d.Unit * math.max(direction.Magnitude, m + 5)
 end
 
+-- Length, angle to the camera look vector (degrees) and distance of the ray origin from the camera.
+function Calc.RayStats(origin, direction, camPos, camLook)
+    local len = direction.Magnitude
+    local cosA = len > 0 and direction:Dot(camLook) / len or -1
+    local angle = math.deg(math.acos(math.max(-1, math.min(1, cosA))))
+    return len, angle, (origin - camPos).Magnitude
+end
+
+-- A "shot" ray starts near the camera, is long, and points roughly where the camera looks.
+-- Ground checks (short / downward), camera collision and movement rays fail at least one test.
+function Calc.IsShotRay(origin, direction, camPos, camLook, minLen, maxOrigin, maxAngleDeg)
+    local len, angle, originDist = Calc.RayStats(origin, direction, camPos, camLook)
+    return len >= minLen and originDist <= maxOrigin and angle <= maxAngleDeg
+end
+
 -- Anti-aim yaw in radians. flip alternates every call (Jitter).
 function Calc.AntiAimYaw(mode, now, speedDeg, jitterDeg, offsetDeg, camYaw, flip)
     if mode == "Spin" then
@@ -854,11 +869,29 @@ local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
 rayParams.IgnoreWater = true
 
-local function IsVisible(part, char, camPos)
-    local cam = GetCamera()
-    rayParams.FilterDescendantsInstances = { LocalPlayer.Character, cam }
+local function LocalCollisionGroup()
+    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+    local ok, g = pcall(function() return root.CollisionGroup end)
+    if ok and type(g) == "string" and g ~= "Default" then return g end
+    return nil
+end
+
+-- Clear only if the ray to the part is unobstructed both with the default collision group and with the
+-- local character's own group (maps may sit in groups the default ray cannot hit).
+local function Obstruction(part, char, camPos, group)
+    rayParams.FilterDescendantsInstances = { LocalPlayer.Character, GetCamera() }
+    rayParams.CollisionGroup = group or "Default"
     local hit = Workspace:Raycast(camPos, part.Position - camPos, rayParams)
-    return hit == nil or hit.Instance:IsDescendantOf(char)
+    if hit and not hit.Instance:IsDescendantOf(char) then return hit end
+    return nil
+end
+
+local function IsVisible(part, char, camPos)
+    if Obstruction(part, char, camPos, nil) then return false end
+    local g = LocalCollisionGroup()
+    if g and Obstruction(part, char, camPos, g) then return false end
+    return true
 end
 
 local function TorsoOf(char)
@@ -947,8 +980,18 @@ local WATCH = {
     Raycast = true, FindPartOnRay = true, FindPartOnRayWithIgnoreList = true, FindPartOnRayWithWhitelist = true,
     ViewportPointToRay = true, ScreenPointToRay = true, FireServer = true, InvokeServer = true,
 }
-function Diag.Record(method, self)
+function Diag.Record(method, self, a1, a2)
     local key = method
+    if method == "Raycast" or method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" then
+        local o, d
+        if method == "Raycast" then o, d = a1, a2 elseif typeof(a1) == "Ray" then o, d = a1.Origin, a1.Direction end
+        local cam = GetCamera()
+        if typeof(o) == "Vector3" and typeof(d) == "Vector3" and cam then
+            local len, ang, od = Calc.RayStats(o, d, cam.CFrame.Position, cam.CFrame.LookVector)
+            key = string.format("%s [len %d, angle %d deg, origin %d st from cam]", method,
+                math.floor(len / 10 + 0.5) * 10, math.floor(ang / 5 + 0.5) * 5, math.floor(od + 0.5))
+        end
+    end
     if method == "FireServer" or method == "InvokeServer" then
         local ok, name = pcall(function() return self:GetFullName() end)
         key = method .. " " .. (ok and name or "?")
@@ -964,6 +1007,35 @@ function Diag.Record(method, self)
     key = key .. "   <-   " .. caller
     Diag.Counts[key] = (Diag.Counts[key] or 0) + 1
 end
+function Diag.WallTest()
+    local cam = GetCamera()
+    if not cam then print("wall test: no camera") return end
+    local camPos = cam.CFrame.Position
+    local best, bd
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local char = plr ~= LocalPlayer and plr.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if root and hum and hum.Health > 0 then
+            local d = (root.Position - camPos).Magnitude
+            if not bd or d < bd then best, bd = { plr = plr, char = char, root = root }, d end
+        end
+    end
+    if not best then print("wall test: no other player with a character") return end
+    print("---- wall test vs " .. best.plr.Name .. string.format(" (%.0f studs) ----", bd))
+    local g = LocalCollisionGroup()
+    for _, group in ipairs({ "Default", g }) do
+        local hit = Obstruction(best.root, best.char, camPos, group ~= "Default" and group or nil)
+        if hit then
+            local i = hit.Instance
+            print(string.format("group %-12s BLOCKED by %s  CanCollide=%s Transparency=%.2f CollisionGroup=%s",
+                group, i:GetFullName(), tostring(i.CanCollide), i.Transparency, tostring(i.CollisionGroup)))
+        else
+            print(string.format("group %-12s clear", group))
+        end
+    end
+    print("IsVisible = " .. tostring(IsVisible(best.root, best.char, camPos)) .. "   (local collision group: " .. tostring(g or "Default") .. ")")
+end
 function Diag.Dump()
     local rows = {}
     for k, n in pairs(Diag.Counts) do rows[#rows + 1] = { k, n } end
@@ -971,6 +1043,14 @@ function Diag.Dump()
     print("---- Rivals menu probe: calls made by game scripts (not by this script) ----")
     for i = 1, math.min(#rows, 40) do print(string.format("%6d  %s", rows[i][2], rows[i][1])) end
     if #rows == 0 then print("(nothing recorded - enable the probe, then shoot / move for a few seconds)") end
+end
+
+local function ShotRay(origin, direction)
+    if not Toggles.SilentRayFilter.Value then return true end
+    local cam = GetCamera()
+    if not cam then return false end
+    return Calc.IsShotRay(origin, direction, cam.CFrame.Position, cam.CFrame.LookVector,
+        Options.SilentMinLength.Value, Options.SilentMaxOrigin.Value, Options.SilentMaxAngle.Value)
 end
 
 local function Redirect(ray, aim)
@@ -988,14 +1068,14 @@ local function InstallNamecall()
         local method = getnamecallmethod()
         if State.Unloaded or checkcaller() then return old(self, ...) end
 
-        if Toggles.Diag and Toggles.Diag.Value and WATCH[method] then pcall(Diag.Record, method, self) end
+        if Toggles.Diag and Toggles.Diag.Value and WATCH[method] then pcall(Diag.Record, method, self, ...) end
 
         if SilentReady() then
             local aim = Silent.Aim
             if self == Workspace then
                 if method == "Raycast" and Method("Raycast") then
                     local a = table.pack(...)
-                    if typeof(a[1]) == "Vector3" and typeof(a[2]) == "Vector3" then
+                    if typeof(a[1]) == "Vector3" and typeof(a[2]) == "Vector3" and ShotRay(a[1], a[2]) then
                         local dir = Calc.RedirectDirection(a[1], aim, a[2])
                         if dir then
                             a[2] = dir
@@ -1004,7 +1084,7 @@ local function InstallNamecall()
                     end
                 elseif Method("FindPartOnRay") and (method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist") then
                     local a = table.pack(...)
-                    if typeof(a[1]) == "Ray" then
+                    if typeof(a[1]) == "Ray" and ShotRay(a[1].Origin, a[1].Direction) then
                         a[1] = Redirect(a[1], aim)
                         return old(self, unpack(a, 1, a.n))
                     end
@@ -1335,6 +1415,13 @@ RageT_G:AddSlider("RageFov", { Text = "FOV radius (0 = unlimited)", Default = 0,
 RageT_G:AddDropdown("RageFireMode", { Text = "Fire mode", Values = { "Hold", "Click" }, Default = "Click" })
 RageT_G:AddSlider("RageFireRate", { Text = "Click rate", Default = 10, Min = 1, Max = 30, Rounding = 0, Suffix = "/s" })
 
+local Filter_G = TabCombat:AddRightGroupbox("Silent aim ray filter")
+Filter_G:AddToggle("SilentRayFilter", { Text = "Only redirect shot-like rays", Default = true })
+Filter_G:AddSlider("SilentMaxAngle", { Text = "Max angle from camera (uncalibrated)", Default = 25, Min = 1, Max = 90, Rounding = 0, Suffix = "°" })
+Filter_G:AddSlider("SilentMaxOrigin", { Text = "Max origin distance (uncalibrated)", Default = 15, Min = 1, Max = 60, Rounding = 0, Suffix = " st" })
+Filter_G:AddSlider("SilentMinLength", { Text = "Min ray length (uncalibrated)", Default = 30, Min = 1, Max = 500, Rounding = 0, Suffix = " st" })
+Filter_G:AddLabel("Stops ground/camera/movement rays being hijacked.")
+
 -- Visuals ---------------------------------------------------------------------------------
 local ESP_G = TabVisuals:AddLeftGroupbox("ESP")
 ESP_G:AddToggle("ESPEnabled", { Text = "Enabled", Default = false }):AddColorPicker("ESPColor", { Default = Color3.fromRGB(255, 60, 60) })
@@ -1369,6 +1456,7 @@ Diag_G:AddToggle("Diag", { Text = "Probe game calls", Default = false })
 Diag_G:AddLabel("Shoot with the probe on, then dump:")
 Diag_G:AddButton("Print results to console", Diag.Dump)
 Diag_G:AddButton("Clear results", function() Diag.Counts = {} end)
+Diag_G:AddButton("Wall check test (nearest player)", Diag.WallTest)
 Diag_G:AddLabel("Lists rays / remotes called by game scripts.")
 
 Options.MenuKey.OnClick = function() Window:SetVisible(not Window.Visible) end
