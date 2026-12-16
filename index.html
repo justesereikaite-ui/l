@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Image Button</title>
+<meta name="claude:search" content="A dark Halloween-themed page with a square eye-image button. Clicking it plays synthesized sound effects and ember particles, then opens a Linoria-style cheat-menu window with HvH, Combat, Visuals and Settings tabs, bats, fog and a live X/Y/Z position box. Resembles a Roblox Linoria UI mockup.">
 <style>
   :root {
     --accent: #ff7a1a;
@@ -183,8 +184,9 @@
 
   /* ================= settings (persisted) ================= */
   const KEY = "halloween.menu.v1";
-  const state = Object.assign({ sfx: true, volume: 60, anim: true, particles: true, fog: true, accent: "Pumpkin", bats: true }, JSON.parse(localStorage.getItem(KEY) || "{}"));
-  const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+  const store = { get(k) { try { return JSON.parse(localStorage.getItem(k) || "{}"); } catch { return {}; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }, del(k) { try { localStorage.removeItem(k); } catch {} } };
+  const state = Object.assign({ sfx: true, volume: 60, anim: true, particles: true, fog: true, accent: "Pumpkin", bats: true }, store.get(KEY));
+  const save = () => store.set(KEY, state);
 
   /* ================= SFX (WebAudio synth, no files) ================= */
   let ac = null, master = null;
@@ -273,8 +275,8 @@
   }
 
   /* ================= menu definition ================= */
-  const ui = JSON.parse(localStorage.getItem(KEY + ".ui") || "{}");
-  const saveUI = () => localStorage.setItem(KEY + ".ui", JSON.stringify(ui));
+  const ui = store.get(KEY + ".ui");
+  const saveUI = () => store.set(KEY + ".ui", ui);
   const T = (id, label, def, onChange) => ({ t: "toggle", id, label, def, onChange });
   const S = (id, label, min, max, def, onChange, suf = "") => ({ t: "slider", id, label, min, max, def, onChange, suf });
   const D = (id, label, opts, def, onChange) => ({ t: "drop", id, label, opts, def, onChange });
@@ -297,7 +299,7 @@
     ],
     "Settings": [
       ["Menu", [K("menukey", "Menu key", "RightShift"), D("acc", "Accent", Object.keys(accents), state.accent, v => { state.accent = v; save(); applyTheme(); }), T("sfxt", "Sound effects", state.sfx, v => { state.sfx = v; save(); }), S("vol", "Volume", 0, 100, state.volume, v => { state.volume = v; save(); }, "%")]],
-      ["Effects / Config", [T("animt", "Animations", state.anim, v => { state.anim = v; save(); applyTheme(); }), T("partt", "Particles", state.particles, v => { state.particles = v; save(); }), B("Save config", () => { saveUI(); }), B("Reset config", () => { localStorage.removeItem(KEY + ".ui"); localStorage.removeItem(KEY); location.reload(); })]]
+      ["Effects / Config", [T("animt", "Animations", state.anim, v => { state.anim = v; save(); applyTheme(); }), T("partt", "Particles", state.particles, v => { state.particles = v; save(); }), B("Save config", () => { saveUI(); }), B("Reset config", () => { store.del(KEY + ".ui"); store.del(KEY); location.reload(); })]]
     ]
   };
 
