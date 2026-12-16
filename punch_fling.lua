@@ -1,4 +1,5 @@
--- Punch Fling: small toggle button; when ON, your fists (hands/arms) flinging anyone they touch.
+-- Punch Fling: small "Punch" button. Press it and you throw a punch: for a short window your
+-- fists fling anyone they touch, and you lunge at the nearest player in range.
 -- Client-side Roblox script, meant to run through an executor's loadstring.
 -- Plain Lua 5.1 / Luau compatible syntax.
 
@@ -7,7 +8,11 @@ local CONFIG = {
 	UP_BIAS = 0.45,       -- 0..1, how much of the launch is upward.
 	BURST_TIME = 0.12,    -- seconds your root is driven into the target so the contact transfers momentum.
 	PER_TARGET_COOLDOWN = 0.6,
-	TOGGLE_KEY = Enum.KeyCode.P,
+	PUNCH_KEY = Enum.KeyCode.P,
+	PUNCH_WINDOW = 0.5,   -- seconds after pressing during which a fist touch flings.
+	LUNGE_RANGE = 14,     -- studs; nearest player within this gets lunged at.
+	LUNGE_SPEED = 60,     -- studs/s toward the target. UNCALIBRATED.
+	LUNGE_TIME = 0.15,
 }
 
 local Players = game:GetService("Players")
@@ -25,7 +30,7 @@ end
 
 local connections = {}
 local gui
-local enabled = false
+local punchUntil = 0
 local lastHit = {}      -- [Model] = os.clock() of last fling
 local bursting = false
 
@@ -79,7 +84,7 @@ local function fling(targetModel, targetRoot)
 end
 
 local function onFistTouched(hit)
-	if not enabled then return end
+	if os.clock() > punchUntil then return end
 	local model = hit:FindFirstAncestorOfClass("Model")
 	if not model or model == LocalPlayer.Character then return end
 	local humanoid = model:FindFirstChildOfClass("Humanoid")
@@ -116,15 +121,43 @@ local function parentGui(g)
 	end
 end
 
-local function setEnabled(v)
-	enabled = v
-	if gui then
-		local btn = gui:FindFirstChild("Punch", true)
-		if btn then
-			btn.Text = v and "Punch: ON" or "Punch: OFF"
-			btn.BackgroundColor3 = v and Color3.fromRGB(40, 140, 70) or Color3.fromRGB(35, 35, 40)
+local function nearestTarget(myRoot)
+	local best, bestDist
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer and plr.Character then
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			local root = getRoot(plr.Character)
+			if hum and hum.Health > 0 and root then
+				local d = (root.Position - myRoot.Position).Magnitude
+				if d <= CONFIG.LUNGE_RANGE and (not bestDist or d < bestDist) then
+					best, bestDist = root, d
+				end
+			end
 		end
 	end
+	return best
+end
+
+local function punch()
+	local myRoot = getRoot(LocalPlayer.Character)
+	if not myRoot then return end
+	punchUntil = os.clock() + CONFIG.PUNCH_WINDOW
+	local target = nearestTarget(myRoot)
+	if not target then return end
+	local endTime = os.clock() + CONFIG.LUNGE_TIME
+	local conn
+	conn = RunService.Heartbeat:Connect(function()
+		if bursting or os.clock() >= endTime or not myRoot.Parent or not target.Parent then
+			conn:Disconnect()
+			return
+		end
+		local flat = Vector3.new(target.Position.X - myRoot.Position.X, 0, target.Position.Z - myRoot.Position.Z)
+		if flat.Magnitude > 0.01 then
+			local v = flat.Unit * CONFIG.LUNGE_SPEED
+			myRoot.AssemblyLinearVelocity = Vector3.new(v.X, myRoot.AssemblyLinearVelocity.Y, v.Z)
+		end
+	end)
+	track(conn)
 end
 
 gui = Instance.new("ScreenGui")
@@ -141,17 +174,49 @@ btn.BorderSizePixel = 0
 btn.TextColor3 = Color3.new(1, 1, 1)
 btn.Font = Enum.Font.GothamBold
 btn.TextSize = 12
-btn.Text = "Punch: OFF"
+btn.Text = "Punch"
 btn.AutoButtonColor = true
 btn.Parent = gui
 local corner = Instance.new("UICorner")
 corner.CornerRadius = UDim.new(0, 5)
 corner.Parent = btn
 
-track(btn.MouseButton1Click:Connect(function() setEnabled(not enabled) end))
+-- Drag the button to move it; a press that barely moves counts as a click and punches.
+local DRAG_THRESHOLD = 5 -- pixels
+local dragging, dragStart, startPos, moved = false, nil, nil, false
+
+local function isPointer(input)
+	return input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch
+end
+
+track(btn.InputBegan:Connect(function(input)
+	if isPointer(input) then
+		dragging, moved = true, false
+		dragStart, startPos = input.Position, btn.Position
+	end
+end))
+
+track(UserInputService.InputChanged:Connect(function(input)
+	if not dragging then return end
+	if input.UserInputType ~= Enum.UserInputType.MouseMovement
+		and input.UserInputType ~= Enum.UserInputType.Touch then return end
+	local delta = input.Position - dragStart
+	if not moved and delta.Magnitude < DRAG_THRESHOLD then return end
+	moved = true
+	btn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
+		startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+end))
+
+track(UserInputService.InputEnded:Connect(function(input)
+	if dragging and isPointer(input) then
+		dragging = false
+		if not moved then punch() end
+	end
+end))
 track(UserInputService.InputBegan:Connect(function(input, processed)
-	if not processed and input.KeyCode == CONFIG.TOGGLE_KEY then
-		setEnabled(not enabled)
+	if not processed and input.KeyCode == CONFIG.PUNCH_KEY then
+		punch()
 	end
 end))
 
@@ -161,7 +226,7 @@ if LocalPlayer.Character then
 end
 
 genv[ENV_KEY] = function()
-	enabled = false
+	punchUntil = 0
 	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
 	for _, c in ipairs(fistConns) do pcall(function() c:Disconnect() end) end
 	if gui then gui:Destroy() end
