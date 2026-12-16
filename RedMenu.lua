@@ -65,7 +65,7 @@ end
 local Window = Library:CreateWindow({
     Title = Config.WindowTitle,
     Center = true,
-    Size = UDim2.fromOffset(420, 340),
+    Size = UDim2.fromOffset(500, 440),
     AutoShow = false,
     TabPadding = 8,
     MenuFadeTime = 0.2,
