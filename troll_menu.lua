@@ -147,6 +147,46 @@ local function movementStep()
 end
 
 ---------------------------------------------------------------------------
+-- God mode (client-side: health lock + hidden ForceField + Dead state off)
+---------------------------------------------------------------------------
+local function applyGod(on)
+    local char, hum = LP.Character, getHum()
+    if not (char and hum) then return end
+    local ff = char:FindFirstChild("TrollGodFF")
+    if on then
+        if not ff then
+            ff = Instance.new("ForceField")
+            ff.Name = "TrollGodFF"
+            ff.Visible = false
+            ff.Parent = char
+        end
+        pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false) end)
+    else
+        if ff then ff:Destroy() end
+        pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Dead, true) end)
+    end
+end
+
+local function godStep()
+    if not Toggles.God.Value then return end
+    local hum = getHum()
+    if hum and hum.Health > 0 and hum.Health < hum.MaxHealth then hum.Health = hum.MaxHealth end
+end
+
+-- Replaces the Humanoid with a clone; some games' damage code then targets the dead original.
+local function swapHumanoid()
+    local char, hum = LP.Character, getHum()
+    if not (char and hum) then notify("No character") return end
+    local clone = hum:Clone()
+    hum:Destroy()
+    clone.Parent = char
+    local cam = Workspace.CurrentCamera
+    if cam then cam.CameraSubject = clone end
+    task.defer(applyGod, Toggles.God.Value)
+    notify("Humanoid swapped")
+end
+
+---------------------------------------------------------------------------
 -- Yaw (degrees about the world Y axis; 0 = facing -Z)
 ---------------------------------------------------------------------------
 local function applyYaw(deg)
@@ -278,8 +318,14 @@ Toggles.Jump:OnChanged(function()
     end
 end)
 
+-- God mode
+local GodBox = Tab:AddLeftGroupbox("God mode")
+GodBox:AddToggle("God", { Text = "God mode", Default = false, Tooltip = "Client-side only: can't stop damage the server applies itself" })
+GodBox:AddButton("Swap humanoid", swapHumanoid)
+Toggles.God:OnChanged(function() applyGod(Toggles.God.Value) end)
+
 -- Fling
-local FlingBox = Tab:AddRightGroupbox("Fling")
+local FlingBox =Tab:AddRightGroupbox("Fling")
 local names = playerNames()
 FlingBox:AddDropdown("FlingTarget", {
     Values = names,
@@ -355,6 +401,7 @@ bind(RunService.RenderStepped, flyStep)
 bind(RunService.Stepped, noclipStep)
 bind(RunService.Heartbeat, function()
     movementStep()
+    godStep()
     yawStep()
 end)
 
@@ -363,6 +410,7 @@ bind(LP.CharacterAdded, function(char)
     local hum = char:WaitForChild("Humanoid", 10)
     if not (hum and char:WaitForChild("HumanoidRootPart", 10)) then return end
     if Toggles.Fly.Value then startFly() end
+    if Toggles.God.Value then applyGod(true) end
     if Toggles.Speed.Value then origWalk = hum.WalkSpeed end
     if Toggles.Jump.Value then origJump = hum.JumpPower end
     task.wait(0.5) -- let the avatar's scale values load
@@ -440,6 +488,7 @@ local function unload()
     for _, c in ipairs(connections) do c:Disconnect() end
     table.clear(connections)
     stopFly()
+    applyGod(false)
     local hum = getHum()
     if hum then
         hum.AutoRotate = true
