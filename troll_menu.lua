@@ -20,7 +20,34 @@ if getgenv and getgenv().__TrollMenuUnload then
     pcall(getgenv().__TrollMenuUnload) -- re-execution replaces the old instance
 end
 
-local Library = loadstring(game:HttpGet(LINORIA_REPO .. "Library.lua"))()
+-- Linoria only reacts to MouseButton1, so taps do nothing on mobile. Patch the source before
+-- loading: accept Touch wherever it checks MouseButton1, and track touch-held state for its drag loops.
+local function replacePlain(src, a, b)
+    local out, i = {}, 1
+    while true do
+        local s, e = string.find(src, a, i, true)
+        if not s then break end
+        table.insert(out, string.sub(src, i, s - 1))
+        table.insert(out, b)
+        i = e + 1
+    end
+    table.insert(out, string.sub(src, i))
+    return table.concat(out)
+end
+
+getgenv().__TrollTouchHeld = false
+
+local linoriaSrc = game:HttpGet(LINORIA_REPO .. "Library.lua")
+linoriaSrc = replacePlain(linoriaSrc,
+    "Input.UserInputType == Enum.UserInputType.MouseButton1",
+    "(Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch)")
+linoriaSrc = replacePlain(linoriaSrc,
+    "Input.UserInputType ~= Enum.UserInputType.MouseButton1",
+    "(Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch)")
+linoriaSrc = replacePlain(linoriaSrc,
+    "InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)",
+    "(InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or getgenv().__TrollTouchHeld == true)")
+local Library = loadstring(linoriaSrc)()
 local Toggles = Library.Toggles or getgenv().Toggles
 local Options = Library.Options or getgenv().Options
 
@@ -45,6 +72,13 @@ local function bind(signal, fn)
     table.insert(connections, c)
     return c
 end
+
+bind(UserInputService.InputBegan, function(input)
+    if input.UserInputType == Enum.UserInputType.Touch then getgenv().__TrollTouchHeld = true end
+end)
+bind(UserInputService.InputEnded, function(input)
+    if input.UserInputType == Enum.UserInputType.Touch then getgenv().__TrollTouchHeld = false end
+end)
 
 local function getHum()
     local c = LP.Character
@@ -506,29 +540,6 @@ bind(UserInputService.InputEnded, function(input)
         if not pcall(Library.Toggle) then notify("Menu toggle unavailable - use RightShift") end
     end
 end)
-
----------------------------------------------------------------------------
--- Touch drag for the menu title strip (Linoria's own drag handles the mouse)
----------------------------------------------------------------------------
-local holder = Window.Holder
-if holder then
-    local TITLE_H = 30
-    local mDrag, mStart, mPos = false, nil, nil
-    bind(holder.InputBegan, function(input)
-        if input.UserInputType ~= Enum.UserInputType.Touch then return end
-        if input.Position.Y - holder.AbsolutePosition.Y > TITLE_H then return end
-        mDrag, mStart, mPos = true, input.Position, holder.Position
-    end)
-    bind(UserInputService.InputChanged, function(input)
-        if not mDrag then return end
-        if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
-        local d = input.Position - mStart
-        holder.Position = UDim2.new(mPos.X.Scale, mPos.X.Offset + d.X, mPos.Y.Scale, mPos.Y.Offset + d.Y)
-    end)
-    bind(UserInputService.InputEnded, function(input)
-        if input.UserInputType == Enum.UserInputType.Touch then mDrag = false end
-    end)
-end
 
 ---------------------------------------------------------------------------
 -- Unload (single cleanup path)
