@@ -59,6 +59,7 @@ local function notify(text)
 end
 
 local flingBusy, flingCancel = false, false
+local unloaded = false
 
 ---------------------------------------------------------------------------
 -- Fly
@@ -278,6 +279,7 @@ local Window = Library:CreateWindow({
     Title = "Troll Menu",
     Center = true,
     AutoShow = true,
+    Size = UDim2.fromOffset(440, 330),
     TabPadding = 8,
     MenuFadeTime = 0.15,
 })
@@ -333,35 +335,54 @@ FlingBox:AddDropdown("FlingTarget", {
     Multi = false,
     Text = "Target player",
 })
-local function runFling(list)
-    if flingBusy then notify("Fling already running") return end
-    flingCancel = false
-    task.spawn(function()
-        local hits = 0
-        for _, p in ipairs(list) do
-            if flingCancel then break end
-            if p.Parent == Players and flingOne(p) then hits += 1 end
-            task.wait(0.15)
+-- Fling toggles loop while ON; turning OFF cancels the current fling.
+local function flingLoop(toggleName, getList)
+    if Toggles[toggleName].Value then
+        if flingBusy then
+            Toggles[toggleName]:SetValue(false)
+            notify("Fling already running")
+            return
         end
         flingCancel = false
-        notify(("Fling finished: %d/%d flung"):format(hits, #list))
-    end)
-end
-FlingBox:AddButton("Fling selected", function()
-    local name = Options.FlingTarget.Value
-    local p = name and Players:FindFirstChild(name)
-    if not p then notify("Select a player first") return end
-    runFling({ p })
-end)
-FlingBox:AddButton("Fling all", function()
-    local list = {}
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP then table.insert(list, p) end
+        task.spawn(function()
+            while Toggles[toggleName].Value and not unloaded do
+                local list = getList()
+                if #list == 0 then
+                    notify("No valid target")
+                    Toggles[toggleName]:SetValue(false)
+                    break
+                end
+                for _, p in ipairs(list) do
+                    if not Toggles[toggleName].Value or flingCancel then break end
+                    if p.Parent == Players then flingOne(p) end
+                    task.wait(0.15)
+                end
+                task.wait(0.2)
+            end
+            flingCancel = false
+        end)
+    else
+        flingCancel = true
     end
-    if #list == 0 then notify("No other players") return end
-    runFling(list)
+end
+FlingBox:AddToggle("FlingSel", { Text = "Fling selected", Default = false })
+FlingBox:AddToggle("FlingAll", { Text = "Fling all", Default = false })
+Toggles.FlingSel:OnChanged(function()
+    flingLoop("FlingSel", function()
+        local name = Options.FlingTarget.Value
+        local p = name and Players:FindFirstChild(name)
+        return p and { p } or {}
+    end)
 end)
-FlingBox:AddButton("Stop fling", function() flingCancel = true end)
+Toggles.FlingAll:OnChanged(function()
+    flingLoop("FlingAll", function()
+        local list = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP then table.insert(list, p) end
+        end
+        return list
+    end)
+end)
 
 local function refreshPlayers()
     pcall(function() Options.FlingTarget:SetValues(playerNames()) end)
@@ -480,7 +501,6 @@ end)
 ---------------------------------------------------------------------------
 -- Unload (single cleanup path)
 ---------------------------------------------------------------------------
-local unloaded = false
 local function unload()
     if unloaded then return end
     unloaded = true
