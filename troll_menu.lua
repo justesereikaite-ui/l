@@ -279,7 +279,10 @@ local Window = Library:CreateWindow({
     Title = "Troll Menu",
     Center = true,
     AutoShow = true,
-    Size = UDim2.fromOffset(360, 280),
+    Size = (function()
+        local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+        return UDim2.fromOffset(math.min(500, vp.X - 20), math.min(420, vp.Y - 40))
+    end)(),
     TabPadding = 8,
     MenuFadeTime = 0.15,
 })
