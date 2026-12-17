@@ -287,6 +287,7 @@ local Window = Library:CreateWindow({
     MenuFadeTime = 0.15,
 })
 local Tab = Window:AddTab("Troll")
+local CombatTab = Window:AddTab("Combat")
 
 -- Fly
 local FlyBox = Tab:AddLeftGroupbox("Fly")
@@ -324,13 +325,13 @@ Toggles.Jump:OnChanged(function()
 end)
 
 -- God mode
-local GodBox = Tab:AddLeftGroupbox("God mode")
+local GodBox = CombatTab:AddLeftGroupbox("God mode")
 GodBox:AddToggle("God", { Text = "God mode", Default = false, Tooltip = "Client-side only: can't stop damage the server applies itself" })
 GodBox:AddButton("Swap humanoid", swapHumanoid)
 Toggles.God:OnChanged(function() applyGod(Toggles.God.Value) end)
 
 -- Fling
-local FlingBox =Tab:AddRightGroupbox("Fling")
+local FlingBox = CombatTab:AddRightGroupbox("Fling")
 local names = playerNames()
 FlingBox:AddDropdown("FlingTarget", {
     Values = names,
