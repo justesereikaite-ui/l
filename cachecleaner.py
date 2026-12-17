@@ -207,6 +207,78 @@ def extra_actions(apply: bool, include_trash: bool) -> None:
                 ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 0x7)
 
 
+def run_gui() -> None:
+    import threading
+    import tkinter as tk
+    from tkinter import messagebox, scrolledtext, ttk
+
+    admin = is_admin()
+    targets = [t for t in targets_for_platform()]
+    root = tk.Tk()
+    root.title("Cache Cleaner" + (" (admin)" if admin else ""))
+    root.geometry("760x560")
+    left = ttk.Frame(root, padding=8)
+    left.pack(side="left", fill="y")
+    ttk.Label(left, text="Targets").pack(anchor="w")
+    vars_: list[tuple[tk.BooleanVar, Target]] = []
+    for t in targets:
+        usable = admin or not t.needs_admin
+        v = tk.BooleanVar(value=usable and t.group != "trash")
+        label = t.name + ("" if usable else " (needs admin)")
+        cb = ttk.Checkbutton(left, text=label, variable=v, state="normal" if usable else "disabled")
+        cb.pack(anchor="w")
+        vars_.append((v, t))
+    right = ttk.Frame(root, padding=8)
+    right.pack(side="right", fill="both", expand=True)
+    log = scrolledtext.ScrolledText(right, state="disabled", height=20)
+    status = ttk.Label(right, text="Ready")
+    bar = ttk.Frame(right)
+    bar.pack(fill="x")
+    log.pack(fill="both", expand=True, pady=6)
+    status.pack(anchor="w")
+    busy = {"on": False}
+
+    def put(msg: str) -> None:
+        def _w() -> None:
+            log.configure(state="normal")
+            log.insert("end", msg + "\n")
+            log.see("end")
+            log.configure(state="disabled")
+        root.after(0, _w)
+
+    def work(apply: bool) -> None:
+        prot = protected_paths()
+        total = Result()
+        for v, t in vars_:
+            if not v.get():
+                continue
+            r = clean_target(t, apply, prot)
+            put(f"{t.name}: {'removed' if apply else 'would remove'} {r.files} files, {human(r.bytes)}"
+                + (f", {r.failed} locked/denied" if r.failed else ""))
+            total.files += r.files
+            total.bytes += r.bytes
+            total.failed += r.failed
+        if apply:
+            extra_actions(True, any(v.get() and t.group == "trash" for v, t in vars_))
+        summary = f"Total: {total.files} files, {human(total.bytes)}" + ("" if apply else " reclaimable")
+        put(summary)
+        busy["on"] = False
+        root.after(0, lambda: status.configure(text=summary))
+
+    def start(apply: bool) -> None:
+        if busy["on"]:
+            return
+        if apply and not messagebox.askyesno("Confirm", "Permanently delete the selected caches?"):
+            return
+        busy["on"] = True
+        status.configure(text="Working..." )
+        threading.Thread(target=work, args=(apply,), daemon=True).start()
+
+    ttk.Button(bar, text="Scan (preview)", command=lambda: start(False)).pack(side="left")
+    ttk.Button(bar, text="Clean", command=lambda: start(True)).pack(side="left", padx=6)
+    root.mainloop()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Clear cache and temp files. Dry run unless --apply is given.")
     ap.add_argument("--apply", action="store_true", help="actually delete (default: report only)")
@@ -215,6 +287,14 @@ def main() -> int:
                     help="limit to groups: system browser gpu dev trash")
     ap.add_argument("--skip", nargs="+", metavar="GROUP", default=[], help="skip these groups")
     ap.add_argument("--list", action="store_true", help="list targets and exit")
+    if len(sys.argv) == 1:
+        try:
+            import tkinter  # noqa: F401
+        except ImportError:
+            print("tkinter not available; running CLI dry run (see --help).\n")
+        else:
+            run_gui()
+            return 0
     args = ap.parse_args()
 
     admin = is_admin()
