@@ -279,7 +279,7 @@ local Window = Library:CreateWindow({
     Title = "Troll Menu",
     Center = true,
     AutoShow = true,
-    Size = UDim2.fromOffset(440, 330),
+    Size = UDim2.fromOffset(360, 280),
     TabPadding = 8,
     MenuFadeTime = 0.15,
 })
@@ -497,6 +497,29 @@ bind(btn.InputEnded, function(input)
         if not pcall(Library.Toggle) then Window:SetWindowVisible(not Library.Toggled) end
     end
 end)
+
+---------------------------------------------------------------------------
+-- Drag the menu by its title strip (mouse + touch; Linoria's own drag is mouse only)
+---------------------------------------------------------------------------
+local holder = Window.Holder
+if holder then
+    local TITLE_H = 30
+    local mDrag, mStart, mPos = false, nil, nil
+    bind(holder.InputBegan, function(input)
+        if not isPointer(input) then return end
+        if input.Position.Y - holder.AbsolutePosition.Y > TITLE_H then return end
+        mDrag, mStart, mPos = true, input.Position, holder.Position
+    end)
+    bind(UserInputService.InputChanged, function(input)
+        if not mDrag then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        local d = input.Position - mStart
+        holder.Position = UDim2.new(mPos.X.Scale, mPos.X.Offset + d.X, mPos.Y.Scale, mPos.Y.Offset + d.Y)
+    end)
+    bind(UserInputService.InputEnded, function(input)
+        if isPointer(input) then mDrag = false end
+    end)
+end
 
 ---------------------------------------------------------------------------
 -- Unload (single cleanup path)
