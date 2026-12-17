@@ -1,0 +1,458 @@
+--[[
+    Troll menu (Linoria) - Luau, for a Roblox executor.
+    Draggable "Troll" button -> opens/closes the Linoria window.
+    Tab "Troll": Fly, Noclip, Fling (selected / all), Speed + Jump power, Yaw, Size.
+
+    Not tested in a live game. Fling constants (FLING table) are uncalibrated.
+]]
+
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace        = game:GetService("Workspace")
+
+local LP = Players.LocalPlayer
+
+-- Linoria source. Pin a fork/commit here if you want a fixed version.
+local LINORIA_REPO = "https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/"
+
+if getgenv and getgenv().__TrollMenuUnload then
+    pcall(getgenv().__TrollMenuUnload) -- re-execution replaces the old instance
+end
+
+local Library = loadstring(game:HttpGet(LINORIA_REPO .. "Library.lua"))()
+local Toggles = Library.Toggles or getgenv().Toggles
+local Options = Library.Options or getgenv().Options
+
+---------------------------------------------------------------------------
+-- Config (all tunables in one place)
+---------------------------------------------------------------------------
+local FLING = {
+    Duration = 2.5,                                  -- seconds spent on one target
+    Linear   = Vector3.new(9e7, 9e8, 9e7),           -- uncalibrated
+    Angular  = Vector3.new(9e8, 9e8, 9e8),           -- uncalibrated
+    Thrown   = 600,                                  -- target speed (studs/s) counted as "flung"
+}
+local SCALE_STEP = 1.25
+local SCALE_VALUES = { "BodyHeightScale", "BodyWidthScale", "BodyDepthScale", "HeadScale" } -- R15 only
+
+---------------------------------------------------------------------------
+-- State / cleanup
+---------------------------------------------------------------------------
+local connections = {}
+local function bind(signal, fn)
+    local c = signal:Connect(fn)
+    table.insert(connections, c)
+    return c
+end
+
+local function getHum()
+    local c = LP.Character
+    return c and c:FindFirstChildOfClass("Humanoid")
+end
+local function getRoot()
+    local hum = getHum()
+    return hum and hum.RootPart
+end
+local function notify(text)
+    pcall(function() Library:Notify(text, 3) end)
+end
+
+local flingBusy, flingCancel = false, false
+
+---------------------------------------------------------------------------
+-- Fly
+---------------------------------------------------------------------------
+local flyBV, flyBG
+
+local function stopFly()
+    if flyBV then flyBV:Destroy() flyBV = nil end
+    if flyBG then flyBG:Destroy() flyBG = nil end
+    local hum = getHum()
+    if hum and not flingBusy then hum.PlatformStand = false end
+end
+
+local function startFly()
+    stopFly()
+    local root, hum = getRoot(), getHum()
+    if not (root and hum) then return end
+    flyBV = Instance.new("BodyVelocity")
+    flyBV.MaxForce = Vector3.one * 1e9
+    flyBV.Velocity = Vector3.zero
+    flyBV.Parent = root
+    flyBG = Instance.new("BodyGyro")
+    flyBG.MaxTorque = Vector3.one * 1e9
+    flyBG.P = 1e4
+    flyBG.CFrame = root.CFrame
+    flyBG.Parent = root
+    hum.PlatformStand = true
+end
+
+local function pauseFly(paused)
+    if flyBV then flyBV.MaxForce = paused and Vector3.zero or Vector3.one * 1e9 end
+    if flyBG then flyBG.MaxTorque = paused and Vector3.zero or Vector3.one * 1e9 end
+end
+
+local function flyStep()
+    if flingBusy or not (flyBV and flyBV.Parent and flyBG) then return end
+    local hum, cam = getHum(), Workspace.CurrentCamera
+    if not (hum and cam) then return end
+
+    local look, right = cam.CFrame.LookVector, cam.CFrame.RightVector
+    local flatLook = Vector3.new(look.X, 0, look.Z)
+    local flatRight = Vector3.new(right.X, 0, right.Z)
+    local move = hum.MoveDirection
+    local dir = Vector3.zero
+    if move.Magnitude > 0.01 and flatLook.Magnitude > 0.01 then
+        -- project stick/WASD input onto the camera so looking up/down also climbs/descends
+        local fwd = move:Dot(flatLook.Unit)
+        local side = move:Dot(flatRight.Unit)
+        dir = look * fwd + right * side
+    end
+    if UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsKeyDown(Enum.KeyCode.E) then
+        dir += Vector3.yAxis
+    end
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.Q) then
+        dir -= Vector3.yAxis
+    end
+    if dir.Magnitude > 1 then dir = dir.Unit end
+    flyBV.Velocity = dir * Options.FlySpeed.Value
+    flyBG.CFrame = cam.CFrame
+end
+
+---------------------------------------------------------------------------
+-- Noclip
+---------------------------------------------------------------------------
+local function noclipStep()
+    if flingBusy or not Toggles.Noclip.Value then return end
+    local char = LP.Character
+    if not char then return end
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Speed / Jump power
+---------------------------------------------------------------------------
+local origWalk, origJump
+local function movementStep()
+    local hum = getHum()
+    if not hum then return end
+    if Toggles.Speed.Value then hum.WalkSpeed = Options.SpeedVal.Value end
+    if Toggles.Jump.Value then
+        hum.UseJumpPower = true
+        hum.JumpPower = Options.JumpVal.Value
+    end
+end
+
+---------------------------------------------------------------------------
+-- Yaw (degrees about the world Y axis; 0 = facing -Z)
+---------------------------------------------------------------------------
+local function applyYaw(deg)
+    local root = getRoot()
+    if not root or flingBusy then return end
+    root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, math.rad(deg), 0)
+end
+
+local function yawStep()
+    if not Toggles.YawLock.Value then return end
+    local hum = getHum()
+    if hum then hum.AutoRotate = false end
+    applyYaw(Options.Yaw.Value)
+end
+
+---------------------------------------------------------------------------
+-- Size (R15 Humanoid scale values; client-side)
+---------------------------------------------------------------------------
+local origScale = setmetatable({}, { __mode = "k" }) -- NumberValue -> original value
+
+local function applySize(mult)
+    local hum = getHum()
+    if not hum then return false end
+    local applied = false
+    for _, name in ipairs(SCALE_VALUES) do
+        local v = hum:FindFirstChild(name)
+        if v and v:IsA("NumberValue") then
+            if origScale[v] == nil then origScale[v] = v.Value end
+            v.Value = origScale[v] * mult
+            applied = true
+        end
+    end
+    return applied
+end
+
+---------------------------------------------------------------------------
+-- Fling
+---------------------------------------------------------------------------
+local function flingOne(target)
+    local th = target.Character and target.Character:FindFirstChildOfClass("Humanoid")
+    local hum, root = getHum(), getRoot()
+    if not (th and th.RootPart and th.Health > 0 and hum and root and hum.Health > 0) then return false end
+
+    local origCF = root.CFrame
+    local prevPlatform = hum.PlatformStand
+    flingBusy = true
+    hum.PlatformStand = true
+    pauseFly(true)
+
+    local flung, flip, t0 = false, 1, os.clock()
+    while not flingCancel and os.clock() - t0 < FLING.Duration do
+        local tr = th.RootPart
+        if not (tr and tr:IsDescendantOf(Workspace) and th.Health > 0 and root.Parent and hum.Health > 0) then break end
+        if tr.AssemblyLinearVelocity.Magnitude > FLING.Thrown then flung = true break end
+        flip = -flip
+        root.CFrame = CFrame.new(tr.Position + tr.AssemblyLinearVelocity * 0.1 + Vector3.new(0, flip * 0.5, 0))
+        root.AssemblyLinearVelocity = FLING.Linear
+        root.AssemblyAngularVelocity = FLING.Angular
+        RunService.Heartbeat:Wait()
+    end
+
+    -- settle back at the original spot with zero velocity before returning control
+    for _ = 1, 10 do
+        if not root.Parent then break end
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        root.CFrame = origCF
+        RunService.Heartbeat:Wait()
+    end
+    if hum.Parent then hum.PlatformStand = prevPlatform or Toggles.Fly.Value end
+    pauseFly(false)
+    flingBusy = false
+    return flung
+end
+
+local function playerNames()
+    local t = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP then table.insert(t, p.Name) end
+    end
+    table.sort(t)
+    return t
+end
+
+---------------------------------------------------------------------------
+-- UI
+---------------------------------------------------------------------------
+local Window = Library:CreateWindow({
+    Title = "Troll Menu",
+    Center = true,
+    AutoShow = true,
+    TabPadding = 8,
+    MenuFadeTime = 0.15,
+})
+local Tab = Window:AddTab("Troll")
+
+-- Fly
+local FlyBox = Tab:AddLeftGroupbox("Fly")
+FlyBox:AddToggle("Fly", { Text = "Fly", Default = false, Tooltip = "WASD/stick + Space/E up, Ctrl/Q down; camera pitch steers" })
+FlyBox:AddSlider("FlySpeed", { Text = "Fly speed", Default = 60, Min = 1, Max = 300, Rounding = 0, Suffix = " st/s" })
+Toggles.Fly:OnChanged(function()
+    if Toggles.Fly.Value then startFly() else stopFly() end
+end)
+
+-- Noclip
+local NoclipBox = Tab:AddLeftGroupbox("Noclip")
+NoclipBox:AddToggle("Noclip", { Text = "Noclip", Default = false })
+
+-- Speed / Jump
+local MoveBox = Tab:AddLeftGroupbox("Speed / Jump")
+MoveBox:AddToggle("Speed", { Text = "Speed boost", Default = false })
+MoveBox:AddSlider("SpeedVal", { Text = "Walk speed", Default = 100, Min = 16, Max = 300, Rounding = 0 })
+MoveBox:AddToggle("Jump", { Text = "Jump power", Default = false })
+MoveBox:AddSlider("JumpVal", { Text = "Jump power value", Default = 100, Min = 50, Max = 500, Rounding = 0 })
+Toggles.Speed:OnChanged(function()
+    local hum = getHum()
+    if Toggles.Speed.Value then
+        origWalk = hum and hum.WalkSpeed or 16
+    elseif hum then
+        hum.WalkSpeed = origWalk or 16
+    end
+end)
+Toggles.Jump:OnChanged(function()
+    local hum = getHum()
+    if Toggles.Jump.Value then
+        origJump = hum and hum.JumpPower or 50
+    elseif hum then
+        hum.JumpPower = origJump or 50
+    end
+end)
+
+-- Fling
+local FlingBox = Tab:AddRightGroupbox("Fling")
+local names = playerNames()
+FlingBox:AddDropdown("FlingTarget", {
+    Values = names,
+    Default = #names > 0 and 1 or nil,
+    Multi = false,
+    Text = "Target player",
+})
+local function runFling(list)
+    if flingBusy then notify("Fling already running") return end
+    flingCancel = false
+    task.spawn(function()
+        local hits = 0
+        for _, p in ipairs(list) do
+            if flingCancel then break end
+            if p.Parent == Players and flingOne(p) then hits += 1 end
+            task.wait(0.15)
+        end
+        flingCancel = false
+        notify(("Fling finished: %d/%d flung"):format(hits, #list))
+    end)
+end
+FlingBox:AddButton("Fling selected", function()
+    local name = Options.FlingTarget.Value
+    local p = name and Players:FindFirstChild(name)
+    if not p then notify("Select a player first") return end
+    runFling({ p })
+end)
+FlingBox:AddButton("Fling all", function()
+    local list = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP then table.insert(list, p) end
+    end
+    if #list == 0 then notify("No other players") return end
+    runFling(list)
+end)
+FlingBox:AddButton("Stop fling", function() flingCancel = true end)
+
+local function refreshPlayers()
+    pcall(function() Options.FlingTarget:SetValues(playerNames()) end)
+end
+bind(Players.PlayerAdded, refreshPlayers)
+bind(Players.PlayerRemoving, function() task.defer(refreshPlayers) end)
+
+-- Character: yaw + size
+local CharBox = Tab:AddRightGroupbox("Character")
+CharBox:AddSlider("Yaw", { Text = "Yaw (deg)", Default = 0, Min = 0, Max = 360, Rounding = 0 })
+CharBox:AddToggle("YawLock", { Text = "Lock yaw", Default = false })
+CharBox:AddSlider("Size", { Text = "Size multiplier", Default = 1, Min = 0.25, Max = 10, Rounding = 2 })
+Options.Yaw:OnChanged(function() applyYaw(Options.Yaw.Value) end)
+Toggles.YawLock:OnChanged(function()
+    local hum = getHum()
+    if hum and not Toggles.YawLock.Value then hum.AutoRotate = true end
+end)
+Options.Size:OnChanged(function()
+    if not applySize(Options.Size.Value) and Options.Size.Value ~= 1 then
+        notify("No R15 scale values found (R6 can't be resized)")
+    end
+end)
+CharBox:AddButton("Biggen", function() Options.Size:SetValue(math.min(Options.Size.Value * SCALE_STEP, 10)) end)
+CharBox:AddButton("Smallen", function() Options.Size:SetValue(math.max(Options.Size.Value / SCALE_STEP, 0.25)) end)
+CharBox:AddButton("Reset size", function() Options.Size:SetValue(1) end)
+
+-- Menu
+local MenuBox = Tab:AddRightGroupbox("Menu")
+MenuBox:AddLabel("Menu bind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
+Library.ToggleKeybind = Options.MenuKeybind
+MenuBox:AddButton("Unload", function() Library:Unload() end)
+
+---------------------------------------------------------------------------
+-- Per-frame loops + respawn handling
+---------------------------------------------------------------------------
+bind(RunService.RenderStepped, flyStep)
+bind(RunService.Stepped, noclipStep)
+bind(RunService.Heartbeat, function()
+    movementStep()
+    yawStep()
+end)
+
+bind(LP.CharacterAdded, function(char)
+    flyBV, flyBG = nil, nil -- old instances died with the character
+    local hum = char:WaitForChild("Humanoid", 10)
+    if not (hum and char:WaitForChild("HumanoidRootPart", 10)) then return end
+    if Toggles.Fly.Value then startFly() end
+    if Toggles.Speed.Value then origWalk = hum.WalkSpeed end
+    if Toggles.Jump.Value then origJump = hum.JumpPower end
+    task.wait(0.5) -- let the avatar's scale values load
+    if Options.Size.Value ~= 1 then applySize(Options.Size.Value) end
+end)
+
+---------------------------------------------------------------------------
+-- Draggable "Troll" button
+---------------------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = tostring(math.random(1e6, 9e6))
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 999
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+if syn and syn.protect_gui then pcall(syn.protect_gui, gui) end
+local ok = pcall(function() gui.Parent = (gethui and gethui()) or game:GetService("CoreGui") end)
+if not ok or not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
+
+local btn = Instance.new("TextButton")
+btn.Size = UDim2.fromOffset(84, 34)
+btn.Position = UDim2.fromOffset(20, 200)
+btn.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+btn.BorderSizePixel = 0
+btn.Text = "Troll"
+btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+btn.Font = Enum.Font.GothamBold
+btn.TextSize = 15
+btn.AutoButtonColor = true
+btn.Parent = gui
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+local stroke = Instance.new("UIStroke", btn)
+stroke.Color = Color3.fromRGB(0, 85, 255)
+stroke.Thickness = 1.5
+
+local dragging, moved, dragStart, startPos = false, false, nil, nil
+local DRAG_THRESHOLD = 6 -- px before a press counts as a drag instead of a click
+
+local function isPointer(i)
+    return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
+end
+
+bind(btn.InputBegan, function(input)
+    if not isPointer(input) then return end
+    dragging, moved = true, false
+    dragStart, startPos = input.Position, btn.Position
+end)
+bind(UserInputService.InputChanged, function(input)
+    if not dragging then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+    local d = input.Position - dragStart
+    if d.Magnitude > DRAG_THRESHOLD then moved = true end
+    if moved then
+        local vp = gui.AbsoluteSize
+        local x = math.clamp(startPos.X.Offset + d.X, 0, math.max(vp.X - btn.AbsoluteSize.X, 0))
+        local y = math.clamp(startPos.Y.Offset + d.Y, 0, math.max(vp.Y - btn.AbsoluteSize.Y, 0))
+        btn.Position = UDim2.fromOffset(x, y)
+    end
+end)
+bind(btn.InputEnded, function(input)
+    if not isPointer(input) or not dragging then return end
+    dragging = false
+    if not moved then
+        if not pcall(Library.Toggle) then Window:SetWindowVisible(not Library.Toggled) end
+    end
+end)
+
+---------------------------------------------------------------------------
+-- Unload (single cleanup path)
+---------------------------------------------------------------------------
+local unloaded = false
+local function unload()
+    if unloaded then return end
+    unloaded = true
+    flingCancel = true
+    for _, c in ipairs(connections) do c:Disconnect() end
+    table.clear(connections)
+    stopFly()
+    local hum = getHum()
+    if hum then
+        hum.AutoRotate = true
+        if Toggles.Speed.Value then hum.WalkSpeed = origWalk or 16 end
+        if Toggles.Jump.Value then hum.JumpPower = origJump or 50 end
+    end
+    for v, orig in pairs(origScale) do
+        if v.Parent then v.Value = orig end
+    end
+    gui:Destroy()
+    if getgenv then getgenv().__TrollMenuUnload = nil end
+end
+Library:OnUnload(unload)
+if getgenv then getgenv().__TrollMenuUnload = function() Library:Unload() end end
+
+notify("Troll menu loaded - click the Troll button or press RightShift")
