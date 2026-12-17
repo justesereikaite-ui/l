@@ -484,29 +484,34 @@ bind(UserInputService.InputChanged, function(input)
     local d = input.Position - dragStart
     if d.Magnitude > DRAG_THRESHOLD then moved = true end
     if moved then
-        local vp = gui.AbsoluteSize
-        local x = math.clamp(startPos.X.Offset + d.X, 0, math.max(vp.X - btn.AbsoluteSize.X, 0))
-        local y = math.clamp(startPos.Y.Offset + d.Y, 0, math.max(vp.Y - btn.AbsoluteSize.Y, 0))
+        local cam = Workspace.CurrentCamera
+        local vp = cam and cam.ViewportSize or Vector2.zero
+        local x, y = startPos.X.Offset + d.X, startPos.Y.Offset + d.Y
+        if vp.X > 0 and vp.Y > 0 then
+            x = math.clamp(x, 0, math.max(vp.X - btn.AbsoluteSize.X, 0))
+            y = math.clamp(y, 0, math.max(vp.Y - btn.AbsoluteSize.Y, 0))
+        end
         btn.Position = UDim2.fromOffset(x, y)
     end
 end)
-bind(btn.InputEnded, function(input)
+-- global release: ends the drag wherever the pointer is let go; a press without movement is a click
+bind(UserInputService.InputEnded, function(input)
     if not isPointer(input) or not dragging then return end
     dragging = false
     if not moved then
-        if not pcall(Library.Toggle) then Window:SetWindowVisible(not Library.Toggled) end
+        if not pcall(Library.Toggle) then notify("Menu toggle unavailable - use RightShift") end
     end
 end)
 
 ---------------------------------------------------------------------------
--- Drag the menu by its title strip (mouse + touch; Linoria's own drag is mouse only)
+-- Touch drag for the menu title strip (Linoria's own drag handles the mouse)
 ---------------------------------------------------------------------------
 local holder = Window.Holder
 if holder then
     local TITLE_H = 30
     local mDrag, mStart, mPos = false, nil, nil
     bind(holder.InputBegan, function(input)
-        if not isPointer(input) then return end
+        if input.UserInputType ~= Enum.UserInputType.Touch then return end
         if input.Position.Y - holder.AbsolutePosition.Y > TITLE_H then return end
         mDrag, mStart, mPos = true, input.Position, holder.Position
     end)
@@ -517,7 +522,7 @@ if holder then
         holder.Position = UDim2.new(mPos.X.Scale, mPos.X.Offset + d.X, mPos.Y.Scale, mPos.Y.Offset + d.Y)
     end)
     bind(UserInputService.InputEnded, function(input)
-        if isPointer(input) then mDrag = false end
+        if input.UserInputType == Enum.UserInputType.Touch then mDrag = false end
     end)
 end
 
