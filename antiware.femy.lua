@@ -82,11 +82,11 @@ local Tabs = {
 }
 
 -- groupboxes so each tab shows content when opened (features go here later)
-for _, name in ipairs({ "Main", "Combat" }) do
-    local left = Tabs[name]:AddLeftGroupbox(name)
-    left:AddLabel(name .. " tab")
+do
+    local left = Tabs.Main:AddLeftGroupbox("Main")
+    left:AddLabel("Main tab")
     left:AddLabel("Nothing here yet.")
-    Tabs[name]:AddRightGroupbox("Info"):AddLabel("antiware.femy")
+    Tabs.Main:AddRightGroupbox("Info"):AddLabel("antiware.femy")
 end
 
 ------------------------------------------------------------------ HVH : orbit + void (move own HumanoidRootPart)
@@ -241,6 +241,372 @@ Library:OnUnload(function()
     if voidActive then
         local _, hrp = myParts()
         if hrp and voidSavedCF then pcall(function() hrp.CFrame = voidSavedCF end) end
+    end
+end)
+
+------------------------------------------------------------------ COMBAT : ragebot (Rivals-specific, server-side)
+--[[
+    Adapted from the V2 + "Frie Rage" engine in the uploaded basement-lucky/7Rivals build.
+    It does NOT move your camera. Each frame it requires Rivals' own client modules, flickers your
+    networked fighter body onto the enemy, and fires Remotes.Replication.Fighter.UseItem with a forged
+    aim CFrame. Void-spam parks you at Y=-99999999999 between shots.
+
+    HARD DEPENDENCY on exact Rivals paths (FighterController, CameraController, EnumLibrary, Utility,
+    the UseItem remote, EncodeCFrame, the StartShooting enum, TeamID/Attachment). These are NOT verified
+    on the current build. If any is missing, rageHookModules returns false and the status reads
+    "game modules unavailable" instead of pretending to fire. Nothing here is confirmed working in-game.
+]]
+local rb2Cfg = { AutoTarget = true, HitPart = "Head", ShootAttempts = 1, Prediction = true, PredictionMult = 1.2,
+    VoidSpam = false, VoidShootTime = 1, VoidHideTime = 1 }
+local frCfg = { AutoTarget = true, TargetPriority = "Closest", HitPart = "Head", HitPartJitter = false,
+    ShootAttempts = 1, Evasion = false }
+local rageCfg = { Engine = "off" }
+local FR_HIT_JITTER = { "Head", "Torso", "UpperTorso" }
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local rageState = {
+    modules = nil, localfighter = nil, oldcamupdate = nil, hooked = false,
+    character = nil, immune = false, csync = false, outofammo = false,
+    orbit = { serverpos = nil, savedpos = nil, conn = nil, evadeAt = 0, evadeOffset = Vector3.zero },
+    void = { phase = nil, lastswitch = 0, dur = 0 },
+    pred = { velocity = Vector3.zero, lastpos = nil, lasttime = 0 },
+}
+
+local function rageTeammate(target)
+    if not target then return false end
+    return LocalPlayer:GetAttribute("TeamID") == target:GetAttribute("TeamID")
+end
+local function rageValid(char)
+    if not char or not char.Parent then return false end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return false end
+    if not char:FindFirstChild("HumanoidRootPart") then return false end
+    local owner = Players:GetPlayerFromCharacter(char)
+    if not owner or rageTeammate(owner) then return false end
+    return true
+end
+local function rageHitPart(char, partName)
+    if partName == "Closest" then
+        local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if not myRoot then return char:FindFirstChild("Head") end
+        local best, bestD = nil, math.huge
+        for _, part in ipairs(char:GetChildren()) do
+            if part:IsA("BasePart") then
+                local d = (part.Position - myRoot.Position).Magnitude
+                if d < bestD then bestD, best = d, part end
+            end
+        end
+        return best or char:FindFirstChild("Head")
+    elseif partName == "Random" then
+        local opts = { "Head", "HumanoidRootPart", "UpperTorso" }
+        return char:FindFirstChild(opts[math.random(#opts)]) or char:FindFirstChild("Head")
+    end
+    return char:FindFirstChild(partName) or char:FindFirstChild("Head")
+end
+local function rageNearest()
+    local camera = workspace.CurrentCamera
+    if not camera then return nil end
+    local mouse = (game:GetService("UserInputService")):GetMouseLocation()
+    local best, bestD = nil, 500
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and rageValid(player.Character) then
+            local part = player.Character:FindFirstChild(rb2Cfg.HitPart or "Head") or player.Character:FindFirstChild("Head")
+            if part then
+                local ok, screen, onScreen = pcall(function() return camera:WorldToViewportPoint(part.Position) end)
+                if ok and onScreen then
+                    local d = (Vector2.new(screen.X, screen.Y) - mouse).Magnitude
+                    if d < bestD then bestD, best = d, player.Character end
+                end
+            end
+        end
+    end
+    return best
+end
+local function ragePickTarget()
+    local list = {}
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character and rageValid(player.Character) then
+            table.insert(list, player.Character)
+        end
+    end
+    if #list == 0 then return nil end
+    local priority = frCfg.TargetPriority or "Closest"
+    if priority == "Lowest Health" then
+        local best, bestHp = nil, math.huge
+        for _, char in ipairs(list) do
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health < bestHp then bestHp, best = hum.Health, char end
+        end
+        return best
+    end
+    local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if priority == "Furthest" and myRoot then
+        local best, bestD = nil, -1
+        for _, char in ipairs(list) do
+            local root = char:FindFirstChild("HumanoidRootPart")
+            if root then
+                local d = (root.Position - myRoot.Position).Magnitude
+                if d > bestD then bestD, best = d, char end
+            end
+        end
+        return best
+    end
+    local camera = workspace.CurrentCamera
+    if not camera then return list[1] end
+    local mouse = (game:GetService("UserInputService")):GetMouseLocation()
+    local best, bestD = nil, 500
+    for _, char in ipairs(list) do
+        local part = char:FindFirstChild("Head")
+        if part then
+            local ok, screen, onScreen = pcall(function() return camera:WorldToViewportPoint(part.Position) end)
+            if ok and onScreen then
+                local d = (Vector2.new(screen.X, screen.Y) - mouse).Magnitude
+                if d < bestD then bestD, best = d, char end
+            end
+        end
+    end
+    return best or list[1]
+end
+local function rageHookModules()
+    if rageState.modules then return true end
+    local ok1, fighter = pcall(function() return require(LocalPlayer.PlayerScripts.Controllers.FighterController) end)
+    local ok2, camcontrol = pcall(function() return require(LocalPlayer.PlayerScripts.Controllers.CameraController) end)
+    local ok3, enums = pcall(function() return require(ReplicatedStorage.Modules.EnumLibrary) end)
+    local ok4, utility = pcall(function() return require(ReplicatedStorage.Modules.Utility) end)
+    if not (ok1 and ok2 and ok3 and ok4) then return false end
+    rageState.modules = { fighter = fighter, camcontrol = camcontrol, enums = enums, utility = utility }
+    rageState.localfighter = fighter.LocalFighter
+    if not rageState.hooked then
+        rageState.hooked = true
+        local old = camcontrol.Update
+        rageState.oldcamupdate = old
+        camcontrol.Update = function(...)
+            local s = rageState
+            if s.csync and s.localfighter and s.localfighter.Entity and s.localfighter.Entity.RootPart and s.orbit.savedpos then
+                pcall(function() s.localfighter.Entity.RootPart.CFrame = s.orbit.savedpos end)
+            end
+            return old(...)
+        end
+    end
+    return true
+end
+local function rageSurface()
+    if not rageState.csync then return end
+    rageState.csync = false
+    if rageState.orbit.conn then rageState.orbit.conn:Disconnect(); rageState.orbit.conn = nil end
+    local entity = rageState.localfighter and rageState.localfighter.Entity
+    if rageState.orbit.savedpos and entity and entity.RootPart then
+        pcall(function() entity.RootPart.CFrame = rageState.orbit.savedpos end)
+    end
+    rageState.orbit.serverpos, rageState.orbit.savedpos = nil, nil
+    rageState.void.phase = nil
+end
+local function rageStartSync()
+    if rageState.csync or rageState.immune then return end
+    if not rageState.character or not rageValid(rageState.character) then return end
+    local entity = rageState.localfighter and rageState.localfighter.Entity
+    if not (entity and entity.RootPart) then return end
+    rageState.csync = true
+    rageState.orbit.savedpos = entity.RootPart.CFrame
+    rageState.orbit.conn = RunService.Heartbeat:Connect(function()
+        local s = rageState
+        if not s.csync then return end
+        if s.immune or not s.character or not rageValid(s.character) then rageSurface() return end
+        local ent = s.localfighter and s.localfighter.Entity
+        if not (ent and ent.RootPart) then rageSurface() return end
+        local frie = rageCfg.Engine == "Frie Rage"
+        if s.outofammo or (not frie and rb2Cfg.VoidSpam and s.void.phase == "hide") then
+            s.orbit.serverpos = Vector3.new(math.random(-10000, 10000), -99999999999, math.random(-10000, 10000))
+            pcall(function() ent.RootPart.CFrame = CFrame.new(s.orbit.serverpos) end)
+            return
+        end
+        local root = s.character:FindFirstChild("HumanoidRootPart")
+        if not root then rageSurface() return end
+        local offset = Vector3.zero
+        if frie and frCfg.Evasion then
+            local now = os.clock()
+            if now >= s.orbit.evadeAt then
+                s.orbit.evadeAt = now + 0.15
+                s.orbit.evadeOffset = Vector3.new(math.random(-6, 6), math.random(0, 4), math.random(-6, 6))
+            end
+            offset = s.orbit.evadeOffset
+        else
+            s.orbit.evadeOffset = Vector3.zero
+        end
+        s.orbit.serverpos = root.Position + Vector3.new(0, 1, 0) + offset
+        s.orbit.savedpos = ent.RootPart.CFrame
+        pcall(function() ent.RootPart.CFrame = CFrame.new(s.orbit.serverpos) end)
+    end)
+end
+local function rageSetTarget(char)
+    if not char then return end
+    rageState.character = char
+    local root = char:FindFirstChild("HumanoidRootPart")
+    rageState.immune = root ~= nil and root:FindFirstChild("Attachment") ~= nil
+    if not rageState.immune then rageStartSync() end
+end
+local function rageClearTarget() rageState.character = nil; rageSurface() end
+local function rageTickAmmo()
+    local item = rageState.localfighter and rageState.localfighter.EquippedItem
+    if not item then rageState.outofammo = false; return end
+    local ok, current = pcall(function() return item:Get("CurrentAmmo") or item:Get("Ammo") end)
+    rageState.outofammo = (ok and current ~= nil) and current <= 0 or false
+end
+local function ragePredict(part, origin)
+    if not part then return Vector3.zero end
+    if not rb2Cfg.Prediction then return part.Position end
+    local now = os.clock()
+    local dt = now - rageState.pred.lasttime
+    if dt > 0 and dt < 0.1 and rageState.pred.lastpos then
+        local instant = (part.Position - rageState.pred.lastpos) / dt
+        rageState.pred.velocity = rageState.pred.velocity:Lerp(instant, 0.6)
+    end
+    rageState.pred.lastpos = part.Position
+    rageState.pred.lasttime = now
+    local travel = (part.Position - origin).Magnitude / 3000
+    return part.Position + (rageState.pred.velocity * travel * (rb2Cfg.PredictionMult or 1.2))
+end
+local function rageAutoShoot()
+    if not rageState.character or rageState.immune then return end
+    local frie = rageCfg.Engine == "Frie Rage"
+    if not frie and rb2Cfg.VoidSpam and rageState.void.phase == "hide" then return end
+    if rageState.outofammo then return end
+    local equipped = rageState.localfighter and rageState.localfighter.EquippedItem
+    if not equipped then return end
+    local hitName = (frie and frCfg.HitPart) or rb2Cfg.HitPart or "Head"
+    if frie and frCfg.HitPartJitter then hitName = FR_HIT_JITTER[math.random(#FR_HIT_JITTER)] end
+    local part = rageHitPart(rageState.character, hitName)
+    if not part then return end
+    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    local shootPos = (rageState.csync and rageState.orbit.serverpos) or (root and root.Position) or Vector3.zero
+    local targetPos = frie and part.Position or ragePredict(part, shootPos)
+    local objId = equipped:Get("ObjectID")
+    if not objId then return end
+    local utility = rageState.modules.utility
+    local aim = CFrame.new(shootPos, targetPos)
+    local data = { [utf8.char(1)] = {
+        [utf8.char(0)] = utility:EncodeCFrame(aim),
+        [utf8.char(1)] = utility:EncodeCFrame(aim),
+        [utf8.char(2)] = part,
+        [utf8.char(3)] = utility:EncodeCFrame(CFrame.new(0.43, 0.25, 0.42)),
+    } }
+    local attempts = math.clamp(math.floor((frie and frCfg.ShootAttempts) or rb2Cfg.ShootAttempts or 1), 1, 3)
+    for _ = 1, attempts do
+        pcall(function()
+            ReplicatedStorage.Remotes.Replication.Fighter.UseItem:FireServer(
+                objId, rageState.modules.enums:ToEnum("StartShooting"), data, nil)
+        end)
+    end
+end
+local function rageUpdateVoid()
+    if not rb2Cfg.VoidSpam then rageState.void.phase = nil; return end
+    local now = os.clock()
+    if not rageState.void.phase then
+        rageState.void.phase = "shoot"
+        rageState.void.dur = math.clamp(rb2Cfg.VoidShootTime or 1, 0.1, 2)
+        rageState.void.lastswitch = now
+        return
+    end
+    if now - rageState.void.lastswitch >= rageState.void.dur then
+        if rageState.void.phase == "shoot" then
+            rageState.void.phase = "hide"; rageState.void.dur = math.clamp(rb2Cfg.VoidHideTime or 1, 0.1, 2)
+        else
+            rageState.void.phase = "shoot"; rageState.void.dur = math.clamp(rb2Cfg.VoidShootTime or 1, 0.1, 2)
+        end
+        rageState.void.lastswitch = now
+    end
+end
+
+-- Combat UI
+local gRage = Tabs.Combat:AddLeftGroupbox("Ragebot")
+gRage:AddToggle("RageEnabled", { Text = "Ragebot", Default = false,
+    Tooltip = "Rivals-specific, server-side. Shows 'unavailable' if the game's modules don't resolve." })
+    :AddKeyPicker("RageKey", { Default = "E", Mode = "Toggle", SyncToggleState = true, Text = "Ragebot" })
+gRage:AddDropdown("RageEngine", { Text = "Engine", Values = { "Ragebot V2", "Frie Rage" }, Default = "Ragebot V2" })
+gRage:AddDropdown("RageHitPart", { Text = "Hit part", Values = { "Head", "HumanoidRootPart", "UpperTorso", "Closest", "Random" }, Default = "Head" })
+gRage:AddSlider("RageAttempts", { Text = "Shoot attempts", Default = 1, Min = 1, Max = 3, Rounding = 0 })
+
+local gV2 = Tabs.Combat:AddRightGroupbox("V2 options")
+gV2:AddToggle("RagePrediction", { Text = "Prediction", Default = true })
+gV2:AddSlider("RagePredMult", { Text = "Prediction mult", Default = 1.2, Min = 0.1, Max = 3, Rounding = 1 })
+gV2:AddToggle("RageVoidSpam", { Text = "Void spam", Default = false })
+gV2:AddSlider("RageVoidShoot", { Text = "Void shoot time", Default = 1, Min = 0.1, Max = 2, Rounding = 1, Suffix = " s" })
+gV2:AddSlider("RageVoidHide", { Text = "Void hide time", Default = 1, Min = 0.1, Max = 2, Rounding = 1, Suffix = " s" })
+
+local gFrie = Tabs.Combat:AddRightGroupbox("Frie options")
+gFrie:AddDropdown("RagePriority", { Text = "Target priority", Values = { "Closest", "Furthest", "Lowest Health" }, Default = "Closest" })
+gFrie:AddToggle("RageHitJitter", { Text = "Hit-part jitter", Default = false })
+gFrie:AddToggle("RageEvasion", { Text = "Pre-fire evasion", Default = false })
+
+local rageStatus = gRage:AddLabel("Status: off", true)
+
+local function rageSyncCfg()
+    local engineOn = Toggles.RageEnabled.Value
+    rageCfg.Engine = engineOn and Options.RageEngine.Value or "off"
+    rb2Cfg.HitPart = Options.RageHitPart.Value
+    rb2Cfg.ShootAttempts = Options.RageAttempts.Value
+    rb2Cfg.Prediction = Toggles.RagePrediction.Value
+    rb2Cfg.PredictionMult = Options.RagePredMult.Value
+    rb2Cfg.VoidSpam = Toggles.RageVoidSpam.Value
+    rb2Cfg.VoidShootTime = Options.RageVoidShoot.Value
+    rb2Cfg.VoidHideTime = Options.RageVoidHide.Value
+    frCfg.HitPart = Options.RageHitPart.Value
+    frCfg.ShootAttempts = Options.RageAttempts.Value
+    frCfg.TargetPriority = Options.RagePriority.Value
+    frCfg.HitPartJitter = Toggles.RageHitJitter.Value
+    frCfg.Evasion = Toggles.RageEvasion.Value
+end
+
+local function rageStep()
+    rageSyncCfg()
+    local engine = rageCfg.Engine
+    local frie = engine == "Frie Rage"
+    local cfg = frie and frCfg or rb2Cfg
+    if engine == "off" then
+        if rageState.character then rageClearTarget() end
+        rageStatus:SetText("Status: off")
+        return
+    end
+    if not rageHookModules() then
+        rageStatus:SetText("Status: game modules unavailable")
+        return
+    end
+    rageTickAmmo()
+    if not frie then rageUpdateVoid() end
+    if cfg.AutoTarget then
+        if not rageState.character or not rageValid(rageState.character) then
+            local target = frie and ragePickTarget() or rageNearest()
+            if target then rageSetTarget(target) end
+        end
+    elseif rageState.character and not rageValid(rageState.character) then
+        rageClearTarget()
+    end
+    if rageState.character then
+        local root = rageState.character:FindFirstChild("HumanoidRootPart")
+        local hasAttachment = root ~= nil and root:FindFirstChild("Attachment") ~= nil
+        if hasAttachment ~= rageState.immune then
+            rageState.immune = hasAttachment
+            if rageState.immune then rageSurface() else rageStartSync() end
+        end
+        if not rageState.immune then rageAutoShoot() end
+    end
+    local status
+    if not rageState.character then status = "idle"
+    elseif rageState.immune then status = "target immune"
+    elseif not frie and rb2Cfg.VoidSpam and rageState.void.phase == "hide" then status = "void hide"
+    else status = "attacking" end
+    rageStatus:SetText(("Status [%s]: %s"):format(engine, status))
+end
+
+Library:GiveSignal(RunService.RenderStepped:Connect(function()
+    local ok, err = pcall(rageStep)
+    if not ok then warn("antiware.femy ragebot: " .. tostring(err)) end
+end))
+Library:OnUnload(function()
+    pcall(rageSurface)
+    local camcontrol = rageState.modules and rageState.modules.camcontrol
+    if rageState.oldcamupdate and camcontrol then
+        pcall(function() camcontrol.Update = rageState.oldcamupdate end)
     end
 end)
 
