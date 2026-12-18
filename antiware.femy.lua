@@ -1,7 +1,9 @@
 --[[
     antiware.femy  -  Rivals (Roblox) script for Delta
-    UI: Linoria (violin-suzutsuki/LinoriaLib) + a dark-red launcher bar at the bottom centre.
-    Written against the LinoriaLib source as fetched on 2026-12-18 (main branch).
+    UI: Linoria, mstudio45/LinoriaLib fork (has touch/mobile input; upstream violin-suzutsuki only reads MouseButton1)
+        + a Linoria-styled dark-red launcher bar (top centre by default).
+    Written against the mstudio45/LinoriaLib source as fetched on 2026-12-18 (main branch).
+    Optional before loading:  getgenv().AntiwareScale = 120   -- UI scale in percent, overrides the auto fit.
     NOT tested inside Rivals. Game-specific facts (teams, rig part names) are assumptions, see ASSUMPTIONS below.
 
     ASSUMPTIONS (unverified on a live Rivals build):
@@ -40,7 +42,7 @@ local function connect(signal, fn)
 end
 
 ------------------------------------------------------------------ libraries
-local REPO = "https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/"
+local REPO = "https://raw.githubusercontent.com/mstudio45/LinoriaLib/main/"
 local function fetch(path)
     local ok, src = pcall(game.HttpGet, game, REPO .. path)
     if not ok or type(src) ~= "string" or #src < 100 then
@@ -55,8 +57,9 @@ local Library      = fetch("Library.lua")
 local ThemeManager = fetch("addons/ThemeManager.lua")
 local SaveManager  = fetch("addons/SaveManager.lua")
 
-local Toggles = env.Toggles
-local Options = env.Options
+local Toggles = Library.Toggles
+local Options = Library.Options
+local IS_MOBILE = Library.IsMobile == true
 
 -- black + dark red palette (set before the window is created so the registry picks it up)
 local PALETTE = {
@@ -70,9 +73,24 @@ for k, v in pairs(PALETTE) do Library[k] = v end
 Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor)
 
 -- custom built-in theme, becomes the default one in ThemeManager
-ThemeManager.BuiltInThemes["Antiware"] = { 0, HttpService:JSONDecode(
-    '{"FontColor":"ebe1e1","MainColor":"101010","AccentColor":"a8161c","BackgroundColor":"090909","OutlineColor":"2a1213"}') }
+ThemeManager.BuiltInThemes["Antiware"] = { 0, { FontColor = "ebe1e1", MainColor = "101010", AccentColor = "a8161c",
+    BackgroundColor = "090909", OutlineColor = "2a1213" } }
 ThemeManager.DefaultTheme = "Antiware"
+
+-- UI scale: the fork scales every Size/Position/TextSize by DPIScale, so pick the biggest scale that still fits.
+-- Base size is in unscaled units; phones get a shorter base so the window keeps readable text.
+local BASE_W, BASE_H = 560, IS_MOBILE and 330 or 460
+local UI_SCALE
+do
+    local cam = Workspace.CurrentCamera
+    local vp = (cam and cam.ViewportSize.X > 5) and cam.ViewportSize or Vector2.new(1280, 720)
+    local fit = math.min(0.92 * vp.X / BASE_W, 0.88 * vp.Y / BASE_H)
+    UI_SCALE = math.clamp(fit, 0.7, 1.3)
+    if type(env.AntiwareScale) == "number" then
+        UI_SCALE = math.clamp(env.AntiwareScale / 100, 0.5, 2)
+    end
+    Library:SetDPIScale(math.floor(UI_SCALE * 100 + 0.5))
+end
 
 ------------------------------------------------------------------ capability probes
 local HAS_DRAWING   = typeof(Drawing) == "table" or typeof(Drawing) == "userdata"
@@ -112,7 +130,14 @@ local function pickPart(char, name)
     return char:FindFirstChild("HumanoidRootPart")
 end
 
-local function mouseLocation() return UserInputService:GetMouseLocation() end
+-- where the player is aiming on screen: crosshair centre on touch devices or while the mouse is locked
+local function mouseLocation()
+    local cam = getCamera()
+    if cam and (IS_MOBILE or UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter) then
+        return cam.ViewportSize / 2
+    end
+    return UserInputService:GetMouseLocation()
+end
 
 local rayParams = RaycastParams.new()
 rayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -129,7 +154,7 @@ local function isVisible(targetPart, targetChar)
     return hit == nil
 end
 
------------------------------------------------------------------- launcher bar (bottom centre)
+------------------------------------------------------------------ launcher bar (Linoria style, top centre by default)
 local BarGui
 local BarApi = {}
 do
@@ -143,70 +168,90 @@ do
     if typeof(syn) == "table" and syn.protect_gui then pcall(syn.protect_gui, BarGui) end
     BarGui.Parent = parent
 
-    local BAR_W, BAR_H = 340, 30
-    local RED_DARK  = Color3.fromRGB(88, 8, 12)
-    local RED_HOVER = Color3.fromRGB(122, 12, 18)
-    local LINE_IDLE = Color3.fromRGB(150, 20, 26)
-    local LINE_HOT  = Color3.fromRGB(235, 50, 55)
+    local S = UI_SCALE
+    local BAR_W, BAR_H = math.floor(340 * S), math.floor(28 * S)
+    local RED_BODY   = Color3.fromRGB(78, 8, 11)
+    local RED_HOVER  = Color3.fromRGB(110, 12, 17)
+    local LINE_IDLE  = Color3.fromRGB(150, 20, 26)
+    local LINE_HOT   = Color3.fromRGB(235, 50, 55)
+    local TEXT_IDLE  = Color3.fromRGB(230, 200, 200)
+    local TEXT_HOT   = Color3.fromRGB(255, 240, 240)
 
     local holder = Instance.new("Frame")
     holder.Name = "Holder"
-    holder.AnchorPoint = Vector2.new(0.5, 1)
-    holder.Position = UDim2.new(0.5, 0, 1, -18)
     holder.Size = UDim2.fromOffset(BAR_W, BAR_H)
     holder.BackgroundTransparency = 1
     holder.Parent = BarGui
 
-    local bar = Instance.new("Frame")      -- square corners on purpose, no UICorner
-    bar.Name = "Bar"
-    bar.AnchorPoint = Vector2.new(0.5, 0.5)
-    bar.Position = UDim2.fromScale(0.5, 0.5)
-    bar.Size = UDim2.fromScale(1, 1)
-    bar.BackgroundColor3 = RED_DARK
-    bar.BorderSizePixel = 0
-    bar.Parent = holder
+    -- Linoria construction: black outer -> outline -> body with gradient -> accent strip on top
+    local scaler = Instance.new("Frame")     -- shrinks on press
+    scaler.AnchorPoint = Vector2.new(0.5, 0.5)
+    scaler.Position = UDim2.fromScale(0.5, 0.5)
+    scaler.Size = UDim2.fromScale(1, 1)
+    scaler.BackgroundColor3 = Color3.new(0, 0, 0)
+    scaler.BorderSizePixel = 0
+    scaler.Parent = holder
+
+    local outline = Instance.new("Frame")
+    outline.Position = UDim2.fromOffset(1, 1)
+    outline.Size = UDim2.new(1, -2, 1, -2)
+    outline.BackgroundColor3 = Library.OutlineColor
+    outline.BorderSizePixel = 0
+    outline.Parent = scaler
+    Library:AddToRegistry(outline, { BackgroundColor3 = "OutlineColor" })
+
+    local body = Instance.new("Frame")
+    body.Position = UDim2.fromOffset(1, 1)
+    body.Size = UDim2.new(1, -2, 1, -2)
+    body.BackgroundColor3 = RED_BODY
+    body.BorderSizePixel = 0
+    body.Parent = outline
 
     local grad = Instance.new("UIGradient")
-    grad.Rotation = 90
-    grad.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(150, 150, 150))
-    grad.Parent = bar
+    grad.Rotation = -90
+    grad.Color = ColorSequence.new(Color3.fromRGB(150, 150, 150), Color3.fromRGB(255, 255, 255))
+    grad.Parent = body
 
-    local topLine = Instance.new("Frame")  -- thin highlight on the top edge
-    topLine.Size = UDim2.new(1, 0, 0, 1)
-    topLine.BackgroundColor3 = Color3.fromRGB(190, 40, 46)
-    topLine.BackgroundTransparency = 0.45
-    topLine.BorderSizePixel = 0
-    topLine.Parent = bar
+    local accent = Instance.new("Frame")
+    accent.Size = UDim2.new(1, 0, 0, 2)
+    accent.BackgroundColor3 = Library.AccentColor
+    accent.BorderSizePixel = 0
+    accent.Parent = body
 
     local label = Instance.new("TextLabel")
     label.BackgroundTransparency = 1
-    label.Size = UDim2.fromScale(1, 1)
-    label.Font = Enum.Font.Code
+    label.Position = UDim2.fromOffset(0, 1)
+    label.Size = UDim2.new(1, 0, 1, -1)
+    label.Font = Library.Font or Enum.Font.Code
     label.Text = "antiware.femy"
-    label.TextSize = 15
-    label.TextColor3 = Color3.fromRGB(225, 190, 190)
-    label.Parent = bar
+    label.TextSize = math.floor(14 * S)
+    label.TextColor3 = TEXT_IDLE
+    label.Parent = body
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.new(0, 0, 0)
+    stroke.Thickness = 1
+    stroke.Parent = label
 
-    -- side posts (vertical) + side lines (horizontal) that grow outwards on hover
-    local function makePost(side)
+    -- side posts (vertical) + side lines (horizontal) that grow outwards on hover / while the menu is open
+    local function makeSide(isLeft)
         local post = Instance.new("Frame")
-        post.AnchorPoint = Vector2.new(side == "L" and 1 or 0, 0.5)
-        post.Position = UDim2.new(side == "L" and 0 or 1, side == "L" and -5 or 5, 0.5, 0)
-        post.Size = UDim2.fromOffset(2, 8)
+        post.AnchorPoint = Vector2.new(isLeft and 1 or 0, 0.5)
+        post.Position = UDim2.new(isLeft and 0 or 1, isLeft and -5 or 5, 0.5, 0)
+        post.Size = UDim2.fromOffset(2, math.floor(8 * S))
         post.BackgroundColor3 = LINE_IDLE
         post.BorderSizePixel = 0
         post.Parent = holder
         local line = Instance.new("Frame")
-        line.AnchorPoint = Vector2.new(side == "L" and 1 or 0, 0.5)
-        line.Position = UDim2.new(side == "L" and 0 or 1, side == "L" and -13 or 13, 0.5, 0)
+        line.AnchorPoint = Vector2.new(isLeft and 1 or 0, 0.5)
+        line.Position = UDim2.new(isLeft and 0 or 1, isLeft and -12 or 12, 0.5, 0)
         line.Size = UDim2.fromOffset(0, 2)
         line.BackgroundColor3 = LINE_IDLE
         line.BorderSizePixel = 0
         line.Parent = holder
         return post, line
     end
-    local postL, lineL = makePost("L")
-    local postR, lineR = makePost("R")
+    local postL, lineL = makeSide(true)
+    local postR, lineR = makeSide(false)
 
     local button = Instance.new("TextButton")
     button.BackgroundTransparency = 1
@@ -216,65 +261,101 @@ do
     button.ZIndex = 5
     button.Parent = holder
 
-    local active = {}
     local function tween(obj, time, props, style)
         local t = TweenService:Create(obj, TweenInfo.new(time, style or Enum.EasingStyle.Quart, Enum.EasingDirection.Out), props)
         t:Play()
-        active[#active + 1] = t
         return t
     end
 
-    local hovering = false
-    local function applyHover(on)
-        hovering = on
-        tween(bar, 0.25, { BackgroundColor3 = on and RED_HOVER or RED_DARK })
-        tween(label, 0.25, { TextColor3 = on and Color3.fromRGB(255, 235, 235) or Color3.fromRGB(225, 190, 190) })
+    local hovering, lit = false, nil
+    local function refresh()
+        local on = hovering or Library.Toggled == true
+        if on == lit then return end
+        lit = on
+        tween(body, 0.25, { BackgroundColor3 = on and RED_HOVER or RED_BODY })
+        tween(label, 0.25, { TextColor3 = on and TEXT_HOT or TEXT_IDLE })
+        tween(accent, 0.25, { BackgroundColor3 = on and LINE_HOT or Library.AccentColor })
         for _, post in ipairs({ postL, postR }) do
-            tween(post, 0.3, { Size = UDim2.fromOffset(2, on and (BAR_H + 10) or 8),
+            tween(post, 0.3, { Size = UDim2.fromOffset(2, on and (BAR_H + math.floor(10 * S)) or math.floor(8 * S)),
                                BackgroundColor3 = on and LINE_HOT or LINE_IDLE })
         end
         for _, line in ipairs({ lineL, lineR }) do
-            tween(line, 0.4, { Size = UDim2.fromOffset(on and 90 or 0, 2),
+            tween(line, 0.4, { Size = UDim2.fromOffset(on and math.floor(90 * S) or 0, 2),
                                BackgroundColor3 = on and LINE_HOT or LINE_IDLE })
         end
     end
+    refresh()
 
-    connect(button.MouseEnter, function() applyHover(true) end)
-    connect(button.MouseLeave, function() applyHover(false) end)
+    local function isPress(input)
+        return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+    end
 
-    connect(button.MouseButton1Down, function()
-        tween(bar, 0.08, { Size = UDim2.fromScale(0.95, 0.8) })
-        for _, line in ipairs({ lineL, lineR }) do
-            tween(line, 0.08, { BackgroundColor3 = Color3.fromRGB(255, 255, 255) })
+    connect(button.MouseEnter, function() hovering = true; refresh() end)
+    connect(button.MouseLeave, function() hovering = false; refresh() end)
+
+    connect(button.InputBegan, function(input)
+        if not isPress(input) then return end
+        if input.UserInputType == Enum.UserInputType.Touch then hovering = true; refresh() end
+        tween(scaler, 0.08, { Size = UDim2.fromScale(0.95, 0.8) })
+        for _, line in ipairs({ lineL, lineR }) do tween(line, 0.08, { BackgroundColor3 = Color3.new(1, 1, 1) }) end
+    end)
+    connect(button.InputEnded, function(input)
+        if not isPress(input) then return end
+        tween(scaler, 0.25, { Size = UDim2.fromScale(1, 1) }, Enum.EasingStyle.Back)
+        for _, line in ipairs({ lineL, lineR }) do tween(line, 0.25, { BackgroundColor3 = LINE_HOT }) end
+        if input.UserInputType == Enum.UserInputType.Touch then
+            task.delay(0.5, function() hovering = false; lit = nil; refresh() end)
         end
     end)
-    connect(button.MouseButton1Up, function()
-        tween(bar, 0.25, { Size = UDim2.fromScale(1, 1) }, Enum.EasingStyle.Back)
-        for _, line in ipairs({ lineL, lineR }) do
-            tween(line, 0.25, { BackgroundColor3 = hovering and LINE_HOT or LINE_IDLE })
-        end
-    end)
-    connect(button.MouseButton1Click, function()
+    connect(button.Activated, function()
         local ok, err = pcall(function() Library:Toggle() end)
         if not ok then warn("antiware.femy: Library:Toggle failed: " .. tostring(err)) end
     end)
 
+    -- keep the lines out while the menu is open, also when it was opened with the keybind
+    local lastOpen = Library.Toggled
+    connect(RunService.Heartbeat, function()
+        if Library.Toggled ~= lastOpen then
+            lastOpen = Library.Toggled
+            lit = nil
+            refresh()
+        end
+    end)
+
     function BarApi.SetVisible(v) BarGui.Enabled = v end
+    function BarApi.SetPosition(where)
+        if where == "Bottom" then
+            holder.AnchorPoint = Vector2.new(0.5, 1)
+            holder.Position = UDim2.new(0.5, 0, 1, -math.floor(16 * S))
+        else
+            holder.AnchorPoint = Vector2.new(0.5, 0)
+            holder.Position = UDim2.new(0.5, 0, 0, math.floor(8 * S))
+        end
+    end
+    BarApi.SetPosition("Top")
 end
 
 ------------------------------------------------------------------ window
-local vp = (getCamera() and getCamera().ViewportSize) or Vector2.new(1280, 720)
-local winW = math.clamp(vp.X - 40, 320, 500)
-local winH = math.clamp(vp.Y - 120, 260, 400)
-
 local Window = Library:CreateWindow({
     Title = "antiware.femy  |  rivals",
     Center = true,
     AutoShow = false,           -- opened from the bar (or the menu keybind)
     TabPadding = 8,
     MenuFadeTime = 0.15,
-    Size = UDim2.fromOffset(winW, winH),
+    Size = UDim2.fromOffset(BASE_W, BASE_H),   -- unscaled; the fork multiplies by UI_SCALE
+    UnlockMouseWhileOpen = true,
 })
+
+-- the fork adds its own "Toggle UI" button on phones; the bar replaces it
+task.defer(function()
+    if not Library.ScreenGui then return end
+    for _, d in ipairs(Library.ScreenGui:GetDescendants()) do
+        if d:IsA("TextButton") and d.Text == "Toggle UI" then
+            local outer = d.Parent and d.Parent.Parent and d.Parent.Parent.Parent
+            if outer and outer:IsA("Frame") and outer.Parent == Library.ScreenGui then outer.Visible = false end
+        end
+    end
+end)
 
 local Tabs = {
     Main     = Window:AddTab("Main"),
@@ -313,7 +394,7 @@ gWorld:AddToggle("Fullbright", { Text = "Fullbright", Default = false })
 ------------------------------------------------------------------ COMBAT tab
 local gAim = Tabs.Combat:AddLeftGroupbox("Aimbot")
 gAim:AddToggle("AimEnabled", { Text = "Enable aimbot", Default = false })
-    :AddKeyPicker("AimKey", { Default = "MB2", Mode = "Hold", SyncToggleState = false, Text = "Aim key", NoUI = false })
+    :AddKeyPicker("AimKey", { Default = "MB2", Mode = IS_MOBILE and "Always" or "Hold", SyncToggleState = false, Text = "Aim key", NoUI = false })
 gAim:AddDropdown("AimMethod", { Text = "Method", Values = { "Camera", "Mouse" }, Default = "Camera",
     Tooltip = "Mouse needs mousemoverel in your executor." })
 gAim:AddDropdown("AimPart", { Text = "Target part", Values = { "Head", "Torso", "HumanoidRootPart" }, Default = "Head" })
@@ -353,6 +434,7 @@ gAA:AddSlider("AAJitterRate", { Text = "Jitter interval", Default = 60, Min = 10
 ------------------------------------------------------------------ SETTINGS tab
 local gMenu = Tabs.Settings:AddLeftGroupbox("Menu")
 gMenu:AddToggle("ShowBar", { Text = "Show launcher bar", Default = true })
+gMenu:AddDropdown("BarPosition", { Text = "Bar position", Values = { "Top", "Bottom" }, Default = "Top" })
 gMenu:AddToggle("ShowWatermark", { Text = "Watermark", Default = true })
 gMenu:AddToggle("ShowKeybinds", { Text = "Keybind list", Default = false })
 gMenu:AddLabel("Menu key"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu key" })
@@ -371,6 +453,7 @@ ThemeManager:ApplyToTab(Tabs.Settings)
 
 ------------------------------------------------------------------ menu wiring
 Toggles.ShowBar:OnChanged(function() BarApi.SetVisible(Toggles.ShowBar.Value) end)
+Options.BarPosition:OnChanged(function() BarApi.SetPosition(Options.BarPosition.Value) end)
 Toggles.ShowWatermark:OnChanged(function() Library:SetWatermarkVisibility(Toggles.ShowWatermark.Value) end)
 Toggles.ShowKeybinds:OnChanged(function() Library.KeybindFrame.Visible = Toggles.ShowKeybinds.Value end)
 
@@ -381,7 +464,7 @@ connect(RunService.RenderStepped, function(dt)
     if fpsAcc >= 0.5 then
         fpsText = string.format("%d fps", math.floor(fpsFrames / fpsAcc + 0.5))
         fpsFrames, fpsAcc = 0, 0
-        Library:SetWatermark("antiware.femy | " .. fpsText)
+        if Toggles.ShowWatermark.Value then Library:SetWatermark("antiware.femy | " .. fpsText) end
     end
 end)
 
@@ -610,7 +693,7 @@ local function aimStep()
     local cam = getCamera()
     if not cam then return end
 
-    if not aimActive() then currentTarget = nil; return end
+    if Library.Toggled or not aimActive() then currentTarget = nil; return end
 
     if not (Toggles.AimSticky.Value and targetStillValid(currentTarget)) then
         currentTarget = findTarget()
@@ -639,7 +722,7 @@ end
 
 local trigSince
 local function triggerStep()
-    if not (Toggles.TrigEnabled.Value and HAS_CLICK) then trigSince = nil; return end
+    if Library.Toggled or not (Toggles.TrigEnabled.Value and HAS_CLICK) then trigSince = nil; return end
     local cam = getCamera()
     if not cam then return end
     local m = mouseLocation()
@@ -766,6 +849,16 @@ RunService:BindToRenderStep(RENDER_NAME, Enum.RenderPriority.Camera.Value + 1, f
 end)
 Cleanup[#Cleanup + 1] = function() pcall(RunService.UnbindFromRenderStep, RunService, RENDER_NAME) end
 
+-- Rivals may re-lock the mouse every frame in first person, which keeps the cursor off the menu.
+-- While the menu is open, free it after everything else has run this frame.
+local UNLOCK_NAME = "antiware_femy_unlock"
+RunService:BindToRenderStep(UNLOCK_NAME, Enum.RenderPriority.Last.Value, function()
+    if Library.Toggled and not IS_MOBILE then
+        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+    end
+end)
+Cleanup[#Cleanup + 1] = function() pcall(RunService.UnbindFromRenderStep, RunService, UNLOCK_NAME) end
+
 connect(RunService.Heartbeat, function(dt)
     local ok, err = pcall(charStep, dt)
     if not ok then warn("antiware.femy heartbeat: " .. tostring(err)) end
@@ -788,7 +881,7 @@ local function Unload()
     pcall(function() Library:Unload() end)
 end
 
-Library:OnUnload(function() end)
+Library:OnUnload(Unload)
 env.AntiwareFemy = { Unload = Unload }
 
 Toggles.UnloadScript:OnChanged(function()
