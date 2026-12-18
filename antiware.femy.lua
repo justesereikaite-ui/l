@@ -54,8 +54,8 @@ do
     if IS_MOBILE then
         -- phones: normal text size, window stretched to fill most of the screen
         scale = 1
-        BASE_W = math.floor(math.clamp(vp.X * 0.8, 550, 760))
-        BASE_H = math.floor(math.max(vp.Y * 0.92, 200))
+        BASE_W = math.floor(math.clamp(vp.X * 0.95, 550, 1000))
+        BASE_H = math.floor(math.max(vp.Y * 0.94, 200))
     else
         scale = math.clamp(math.min(0.92 * vp.X / BASE_W, 0.88 * vp.Y / BASE_H), 0.7, 1.3)
     end
@@ -83,8 +83,10 @@ local Tabs = {
 
 -- groupboxes so each tab shows content when opened (features go here later)
 for _, name in ipairs({ "Main", "Combat", "HVH" }) do
-    Tabs[name]:AddLeftGroupbox(name):AddLabel("Nothing here yet.", true)
-    Tabs[name]:AddRightGroupbox("Info"):AddLabel("antiware.femy | " .. name, true)
+    local left = Tabs[name]:AddLeftGroupbox(name)
+    left:AddLabel(name .. " tab")
+    left:AddLabel("Nothing here yet.")
+    Tabs[name]:AddRightGroupbox("Info"):AddLabel("antiware.femy")
 end
 
 ------------------------------------------------------------------ "Toggle UI" button on PC (same look as the fork's mobile one)
@@ -145,6 +147,40 @@ if not IS_MOBILE then
     if Library.MakeDraggableUsingParent then pcall(Library.MakeDraggableUsingParent, Library, Button, Outer) end
     Button.MouseButton1Down:Connect(function() task.spawn(Library.Toggle) end)
 end
+
+------------------------------------------------------------------ press animations (tabs + Toggle UI)
+local TweenService = game:GetService("TweenService")
+local function isPress(input)
+    return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+end
+local function flash(textObj, scaleObj)
+    TweenService:Create(textObj, TweenInfo.new(0.08), { TextColor3 = Library.AccentColor }):Play()
+    task.delay(0.12, function()
+        TweenService:Create(textObj, TweenInfo.new(0.3, Enum.EasingStyle.Quart), { TextColor3 = Library.FontColor }):Play()
+    end)
+    if scaleObj then
+        local scale = scaleObj:FindFirstChild("AwPressScale") or Instance.new("UIScale")
+        scale.Name = "AwPressScale"
+        scale.Parent = scaleObj
+        scale.Scale = 0.9
+        TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+    end
+end
+task.defer(function()
+    local gui = Library.ScreenGui
+    if not gui then return end
+    local tabNames = { Main = true, Combat = true, HVH = true, Settings = true }
+    for _, d in ipairs(gui:GetDescendants()) do
+        if d:IsA("TextLabel") and tabNames[d.Text] and d.Parent and d.Parent:IsA("Frame") then
+            local label = d
+            d.Parent.InputBegan:Connect(function(input) if isPress(input) then flash(label, label) end end)
+        elseif d:IsA("TextButton") and d.Text == "Toggle UI" then
+            local btn = d
+            local outer = btn.Parent and btn.Parent.Parent and btn.Parent.Parent.Parent
+            btn.InputBegan:Connect(function(input) if isPress(input) then flash(btn, outer) end end)
+        end
+    end
+end)
 
 ------------------------------------------------------------------ SETTINGS tab
 local gMenu = Tabs.Settings:AddLeftGroupbox("Menu")
