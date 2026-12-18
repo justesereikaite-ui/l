@@ -82,12 +82,167 @@ local Tabs = {
 }
 
 -- groupboxes so each tab shows content when opened (features go here later)
-for _, name in ipairs({ "Main", "Combat", "HVH" }) do
+for _, name in ipairs({ "Main", "Combat" }) do
     local left = Tabs[name]:AddLeftGroupbox(name)
     left:AddLabel(name .. " tab")
     left:AddLabel("Nothing here yet.")
     Tabs[name]:AddRightGroupbox("Info"):AddLabel("antiware.femy")
 end
+
+------------------------------------------------------------------ HVH : orbit + void (move own HumanoidRootPart)
+--[[
+    These move YOUR OWN character by CFrame, once per Heartbeat. Effect on other players depends on
+    network ownership of your character (assumption: the client owns it, as in most Roblox games).
+    Limits that are physics, not choices:
+      * Roblox part positions are float32. Anything past ~3.4e38 studs cannot be stored, so the huge
+        void coordinates you gave are clamped to +/- 1e37 (still a finite, assignable CFrame).
+      * The loop runs at frame rate (~60-240 Hz), never at "0.1 ms". A speed far above what one frame
+        can show just reads as jitter, because the angle wraps many times between frames.
+    Orbit team check uses Player.Team (assumption A2); if Rivals tracks teams elsewhere it hits everyone.
+]]
+local Players    = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+
+local MAX_COORD = 1e37
+local function finite(n) return n == n and n ~= math.huge and n ~= -math.huge end
+local function cc(n) if not finite(n) then return 0 end return math.clamp(n, -MAX_COORD, MAX_COORD) end
+local function safeVec(x, y, z) return Vector3.new(cc(x), cc(y), cc(z)) end
+-- advance an angle without ever producing inf/NaN, even for absurd speeds
+local function stepAngle(a, speedDeg, dt)
+    local inc = math.min(math.abs(speedDeg), 1e7) * dt * math.pi / 180
+    return (a + inc) % (2 * math.pi)
+end
+
+local function myParts()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    return char, hrp
+end
+
+local function nearestEnemy()
+    local _, mh = myParts()
+    if not mh then return nil end
+    local teamCheck = Toggles.OrbitTeamCheck and Toggles.OrbitTeamCheck.Value
+    local best, bestDist
+    for _, pl in ipairs(Players:GetPlayers()) do
+        if pl ~= LocalPlayer then
+            local sameTeam = teamCheck and pl.Team ~= nil and pl.Team == LocalPlayer.Team
+            if not sameTeam then
+                local c = pl.Character
+                local h = c and c:FindFirstChild("HumanoidRootPart")
+                local hum = c and c:FindFirstChildOfClass("Humanoid")
+                if h and hum and hum.Health > 0 then
+                    local d = (h.Position - mh.Position).Magnitude
+                    if not bestDist or d < bestDist then best, bestDist = h, d end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local gOrbit = Tabs.HVH:AddLeftGroupbox("Orbit")
+gOrbit:AddToggle("OrbitEnabled", { Text = "Enable orbit", Default = false })
+    :AddKeyPicker("OrbitKey", { Default = "G", Mode = "Toggle", SyncToggleState = true, Text = "Orbit" })
+gOrbit:AddToggle("OrbitTeamCheck", { Text = "Team check", Default = true })
+gOrbit:AddDropdown("OrbitMethod", { Text = "Method", Values = { "Circle", "Roundy" }, Default = "Circle",
+    Tooltip = "Circle: snap to enemy, ring around them. Roundy: behind 5, up 3, 2-stud vertical sway." })
+gOrbit:AddSlider("OrbitSpeed", { Text = "Orbit speed", Default = 720, Min = 0, Max = 3600, Rounding = 0, Suffix = " deg/s" })
+gOrbit:AddSlider("OrbitRadius", { Text = "Radius", Default = 4, Min = 0, Max = 40, Rounding = 1, Suffix = " st" })
+
+local gVoid = Tabs.HVH:AddRightGroupbox("Void")
+gVoid:AddToggle("VoidEnabled", { Text = "Enable void", Default = false })
+    :AddKeyPicker("VoidKey", { Default = "V", Mode = "Toggle", SyncToggleState = true, Text = "Void" })
+gVoid:AddDropdown("VoidMethod", { Text = "Method", Values = { "Circle", "Counter", "Extreme", "Custom" }, Default = "Circle",
+    Tooltip = "Circle/Counter/Extreme use the preset constants. Custom uses the sliders below." })
+gVoid:AddSlider("VoidDepth",  { Text = "Custom depth", Default = -5000, Min = -1000000000, Max = 0, Rounding = 0, Suffix = " st" })
+gVoid:AddSlider("VoidSway",   { Text = "Custom sway",  Default = 50, Min = 0, Max = 1000000, Rounding = 0, Suffix = " st" })
+gVoid:AddSlider("VoidSpeed",  { Text = "Custom speed", Default = 720, Min = 0, Max = 1000000, Rounding = 0, Suffix = " deg/s" })
+
+-- preset constants, exactly as requested (clamped only when written to a CFrame)
+local VOID_PRESETS = {
+    Circle  = { depth = -999999999999,  sway = 99999999999,  speed = 2928282828298282, mode = "circle" },
+    Counter = { depth = -88888877788,   sway = 88888877788,  speed = 1e7,              mode = "counter" },
+    Extreme = { depth = -2.928282828288e63, sway = 2.928282828288e63, speed = math.huge, mode = "circle" },
+}
+
+local orbitAngle, voidAngle = 0, 0
+local voidActive, voidSavedCF = false, nil
+
+local function orbitStep(dt)
+    local _, hrp = myParts()
+    if not hrp then return end
+    local enemy = nearestEnemy()
+    if not enemy then return end
+    local center = enemy.Position
+    local speed = Options.OrbitSpeed.Value
+    local r = Options.OrbitRadius.Value
+    orbitAngle = stepAngle(orbitAngle, speed, dt)
+    local cosv, sinv = math.cos(orbitAngle), math.sin(orbitAngle)
+    local pos
+    if Options.OrbitMethod.Value == "Roundy" then
+        local behind = enemy.CFrame.LookVector * -5
+        local sway = math.sin(orbitAngle * 2) * 2
+        pos = center + behind + Vector3.new(cosv * r, 3 + sway, sinv * r)
+    else -- Circle
+        pos = center + Vector3.new(cosv * r, 0, sinv * r)
+    end
+    hrp.CFrame = CFrame.lookAt(safeVec(pos.X, pos.Y, pos.Z), center)
+    hrp.AssemblyLinearVelocity = Vector3.zero
+end
+
+local function voidStep(dt)
+    local _, hrp = myParts()
+    if not hrp then return end
+    local method = Options.VoidMethod.Value
+    local depth, sway, speed, mode
+    if method == "Custom" then
+        depth, sway, speed, mode = Options.VoidDepth.Value, Options.VoidSway.Value, Options.VoidSpeed.Value, "circle"
+    else
+        local p = VOID_PRESETS[method] or VOID_PRESETS.Circle
+        depth, sway, speed, mode = p.depth, p.sway, p.speed, p.mode
+    end
+    local base = hrp.Position
+    voidAngle = stepAngle(voidAngle, speed, dt)
+    local pos
+    if mode == "counter" then
+        -- up/down oscillation of amplitude = sway around depth
+        pos = Vector3.new(base.X, depth + math.sin(voidAngle) * sway, base.Z)
+    else
+        local cosv, sinv = math.cos(voidAngle), math.sin(voidAngle)
+        pos = Vector3.new(base.X + cosv * sway, depth + math.sin(voidAngle * 2) * sway, base.Z + sinv * sway)
+    end
+    hrp.CFrame = CFrame.new(safeVec(pos.X, pos.Y, pos.Z))
+    hrp.AssemblyLinearVelocity = Vector3.zero
+end
+
+Library:GiveSignal(RunService.Heartbeat:Connect(function(dt)
+    local ok, err = pcall(function()
+        if Toggles.VoidEnabled.Value then
+            if not voidActive then
+                voidActive = true
+                local _, hrp = myParts()
+                voidSavedCF = hrp and hrp.CFrame or nil
+            end
+            voidStep(dt)
+        else
+            if voidActive then
+                voidActive = false
+                local _, hrp = myParts()
+                if hrp and voidSavedCF then hrp.CFrame = voidSavedCF end
+            end
+            if Toggles.OrbitEnabled.Value then orbitStep(dt) end
+        end
+    end)
+    if not ok then warn("antiware.femy HVH: " .. tostring(err)) end
+end))
+Library:OnUnload(function()
+    if voidActive then
+        local _, hrp = myParts()
+        if hrp and voidSavedCF then pcall(function() hrp.CFrame = voidSavedCF end) end
+    end
+end)
 
 ------------------------------------------------------------------ "Toggle UI" button on PC (same look as the fork's mobile one)
 if not IS_MOBILE then
