@@ -265,7 +265,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local rageState = {
     modules = nil, localfighter = nil, oldcamupdate = nil, hooked = false,
-    csync = false, outofammo = false, lastFired = 0,
+    csync = false, outofammo = false, lastFired = 0, missing = nil,
     orbit = { savedpos = nil, evadeAt = 0, evadeOffset = Vector3.zero },
     void = { phase = nil, lastswitch = 0, dur = 0 },
 }
@@ -307,9 +307,17 @@ local function rageHookModules()
     local ok2, camcontrol = pcall(function() return require(LocalPlayer.PlayerScripts.Controllers.CameraController) end)
     local ok3, enums = pcall(function() return require(ReplicatedStorage.Modules.EnumLibrary) end)
     local ok4, utility = pcall(function() return require(ReplicatedStorage.Modules.Utility) end)
-    if not (ok1 and ok2 and ok3 and ok4) then return false end
+    -- record exactly which path(s) failed, so the status line names the real problem
+    local missing = {}
+    if not ok1 then missing[#missing + 1] = "FighterController" end
+    if not ok2 then missing[#missing + 1] = "CameraController" end
+    if not ok3 then missing[#missing + 1] = "EnumLibrary" end
+    if not ok4 then missing[#missing + 1] = "Utility" end
+    rageState.missing = (#missing > 0) and table.concat(missing, ", ") or nil
+    if rageState.missing then return false end
     rageState.modules = { fighter = fighter, camcontrol = camcontrol, enums = enums, utility = utility }
     rageState.localfighter = fighter.LocalFighter
+    if not rageState.localfighter then rageState.missing = "LocalFighter (not spawned?)"; return false end
     if not rageState.hooked then
         rageState.hooked = true
         local old = camcontrol.Update
@@ -475,7 +483,7 @@ local function rageStep()
         return
     end
     if not rageHookModules() then
-        rageStatus:SetText("Status: game modules unavailable")
+        rageStatus:SetText("Status: missing " .. (rageState.missing or "game modules"))
         return
     end
     rageTickAmmo()
