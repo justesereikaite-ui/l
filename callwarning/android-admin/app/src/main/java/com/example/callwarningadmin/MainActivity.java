@@ -8,7 +8,6 @@ import android.text.InputType;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -29,8 +28,7 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private Settings settings;
     private Spinner who;
-    private EditText message, phrase, newName, newCode, teamId, keyId, bundleId, p8;
-    private CheckBox sandbox;
+    private EditText message, newName, newTopic;
     private TextView out;
     private Runnable repeater;
 
@@ -41,7 +39,6 @@ public class MainActivity extends Activity {
         showLock(null);
     }
 
-    // ---- lock screen -------------------------------------------------------
     private void showLock(String error) {
         LinearLayout root = column();
         root.addView(label("Admin code"));
@@ -57,7 +54,6 @@ public class MainActivity extends Activity {
         setContentView(scroll(root));
     }
 
-    // ---- panel -------------------------------------------------------------
     private void showPanel() {
         LinearLayout root = column();
         root.addView(label("Warn who?"));
@@ -66,7 +62,6 @@ public class MainActivity extends Activity {
         refreshPeople(null);
 
         message = field(root, "Type your warning...", "", true);
-        phrase = field(root, "Phrase he must type (123 also works)", "yes ok i will answer my calls", false);
         root.addView(button("1 - Soft reminder", v -> send(1)));
         root.addView(button("2 - Loud warning", v -> send(2)));
         root.addView(button("3 - EXTREME (repeats every 30 s, up to 20 times)", v -> send(3)));
@@ -76,20 +71,9 @@ public class MainActivity extends Activity {
 
         root.addView(label("\nAdd a person"));
         newName = field(root, "Name", "", false);
-        newCode = field(root, "Device code from his app (paste)", "", false);
+        newTopic = field(root, "His secret word (same one he types in his app)", "", false);
         root.addView(button("Add person", v -> addPerson()));
         root.addView(button("Remove selected person", v -> removePerson()));
-
-        root.addView(label("\nApple settings (one time, saved on this phone only)"));
-        teamId = field(root, "Team ID", settings.teamId, false);
-        keyId = field(root, "Key ID", settings.keyId, false);
-        bundleId = field(root, "Bundle ID", settings.bundleId, false);
-        p8 = field(root, "Paste the full contents of the .p8 key", settings.p8, true);
-        sandbox = new CheckBox(this);
-        sandbox.setText("Sandbox (app installed from Xcode). Untick for TestFlight / App Store.");
-        sandbox.setChecked(settings.sandbox);
-        root.addView(sandbox);
-        root.addView(button("Save Apple settings", v -> { saveApple(); out.setText("Saved."); }));
         setContentView(scroll(root));
     }
 
@@ -103,13 +87,13 @@ public class MainActivity extends Activity {
 
     private void addPerson() {
         String name = newName.getText().toString().trim();
-        String code = newCode.getText().toString().trim();
+        String topic = newTopic.getText().toString().trim();
         if (name.isEmpty()) { out.setText("Type a name."); return; }
-        if (!Settings.validToken(code)) { out.setText("That device code is not valid (hex, 64+ characters)."); return; }
+        if (!Settings.validTopic(topic)) { out.setText("Secret word: 8-64 letters/digits, no spaces."); return; }
         if (settings.find(name) != null) { out.setText("That name already exists."); return; }
-        settings.people.add(new Settings.Person(name, code));
+        settings.people.add(new Settings.Person(name, topic));
         settings.save(this);
-        newName.setText(""); newCode.setText("");
+        newName.setText(""); newTopic.setText("");
         refreshPeople(name);
         out.setText("Added " + name + ".");
     }
@@ -128,40 +112,27 @@ public class MainActivity extends Activity {
         return (i >= 0 && i < settings.people.size()) ? settings.people.get(i) : null;
     }
 
-    private void saveApple() {
-        settings.teamId = teamId.getText().toString().trim();
-        settings.keyId = keyId.getText().toString().trim();
-        settings.bundleId = bundleId.getText().toString().trim();
-        settings.p8 = p8.getText().toString().trim();
-        settings.sandbox = sandbox.isChecked();
-        settings.save(this);
-    }
-
     private void send(int level) {
-        saveApple();
         Settings.Person target = selected();
         String msg = message.getText().toString().trim();
         if (target == null) { out.setText("Add and select a person first."); return; }
         if (msg.isEmpty()) { out.setText("Type a message first."); return; }
-        if (!settings.appleComplete()) { out.setText("Fill in the Apple settings below first."); return; }
         stopRepeating(null);
-        String id = Apns.newId();
-        String ph = phrase.getText().toString().trim();
         out.setText("Sending to " + target.name + "...");
         io.execute(() -> {
-            String r = Apns.send(settings, target.token, id, level, msg, ph);
+            String r = Ntfy.send(target.topic, level, msg);
             ui.post(() -> out.setText(target.name + ": " + r));
         });
-        if (level == 3) startRepeating(target, id, msg, ph);
+        if (level == 3) startRepeating(target, msg);
     }
 
-    private void startRepeating(Settings.Person target, String id, String msg, String ph) {
+    private void startRepeating(Settings.Person target, String msg) {
         final int[] count = {0};
         repeater = new Runnable() {
             @Override public void run() {
                 if (++count[0] > MAX_REPEATS) { stopRepeating("Stopped after " + MAX_REPEATS + " repeats."); return; }
                 io.execute(() -> {
-                    String r = Apns.send(settings, target.token, id, 3, msg, ph);
+                    String r = Ntfy.send(target.topic, 3, msg);
                     ui.post(() -> out.setText(target.name + " repeat " + count[0] + ": " + r));
                 });
                 ui.postDelayed(this, REPEAT_MS);
@@ -178,7 +149,6 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() { stopRepeating(null); io.shutdown(); super.onDestroy(); }
 
-    // ---- small view helpers ------------------------------------------------
     private LinearLayout column() {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.VERTICAL);

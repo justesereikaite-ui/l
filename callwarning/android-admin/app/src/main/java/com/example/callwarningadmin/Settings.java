@@ -9,32 +9,26 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Apple credentials plus the named people you can warn. Stored only on this phone. */
+/** The named people you can warn. Each person is a name plus their secret topic word. Stored only on this phone. */
 public final class Settings {
     public static final class Person {
-        public final String name, token;
-        public Person(String name, String token) { this.name = name; this.token = token; }
+        public final String name, topic;
+        public Person(String name, String topic) { this.name = name; this.topic = topic; }
     }
 
-    public String teamId = "", keyId = "", bundleId = "", p8 = "";
-    public boolean sandbox = true;
     public final List<Person> people = new ArrayList<>();
 
-    public static boolean validToken(String t) { return t.matches("[0-9a-fA-F]{64,200}"); }
+    /** A usable ntfy topic: letters, digits, _ and -, long enough not to be guessed. */
+    public static boolean validTopic(String t) { return t != null && t.matches("[A-Za-z0-9_-]{8,64}"); }
 
     public static Settings load(Context c) {
         SharedPreferences p = c.getSharedPreferences("cfg", Context.MODE_PRIVATE);
         Settings s = new Settings();
-        s.teamId = p.getString("teamId", "");
-        s.keyId = p.getString("keyId", "");
-        s.bundleId = p.getString("bundleId", "");
-        s.p8 = p.getString("p8", "");
-        s.sandbox = p.getBoolean("sandbox", true);
         try {
             JSONArray a = new JSONArray(p.getString("people", "[]"));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
-                s.people.add(new Person(o.getString("name"), o.getString("token")));
+                s.people.add(new Person(o.getString("name"), o.getString("topic")));
             }
         } catch (Exception ignored) { /* corrupt list: start empty */ }
         return s;
@@ -43,15 +37,9 @@ public final class Settings {
     public void save(Context c) {
         JSONArray a = new JSONArray();
         try {
-            for (Person x : people) a.put(new JSONObject().put("name", x.name).put("token", x.token));
+            for (Person x : people) a.put(new JSONObject().put("name", x.name).put("topic", x.topic));
         } catch (Exception ignored) { }
-        c.getSharedPreferences("cfg", Context.MODE_PRIVATE).edit()
-                .putString("teamId", teamId).putString("keyId", keyId).putString("bundleId", bundleId)
-                .putString("p8", p8).putBoolean("sandbox", sandbox).putString("people", a.toString()).apply();
-    }
-
-    public boolean appleComplete() {
-        return !teamId.isEmpty() && !keyId.isEmpty() && !bundleId.isEmpty() && !p8.isEmpty();
+        c.getSharedPreferences("cfg", Context.MODE_PRIVATE).edit().putString("people", a.toString()).apply();
     }
 
     public Person find(String name) {

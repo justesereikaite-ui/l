@@ -1,19 +1,22 @@
-# Call Warning (consent-based, no server)
+# Call Warning (no keys, no IDs)
 
-Your friend installs the iPhone app and allows notifications. You send warnings from the Android "Warning Panel" app straight to Apple's push service. He can delete the app any time.
+Everything goes through the free ntfy.sh relay. No Apple Developer account, no keys, no device IDs.
 
-## Levels
-1. Soft: normal notification.
-2. Loud: Time Sensitive notification (breaks through Focus). Default alert sound; iOS only allows overriding the silent switch with Apple-approved Critical Alerts.
-3. Extreme: Time Sensitive, re-sent every 30 s (max 20) while the Panel app is open. When he opens the iPhone app a full-screen red screen asks for your phrase or `123`. iOS cannot force the app open.
+## Your friend's side (one time, ~1 minute)
+1. Install the free app **ntfy** from the App Store (or Android Play Store).
+2. Open it, tap +, and type a secret word you both agree on, e.g. `bob-answer-your-calls-9f3`.
+3. When iOS asks, tap Allow for notifications and sound. That is the only permission.
 
-No server means: the Panel cannot see whether he confirmed. Press "Stop repeating" yourself.
+## Your side
+1. Install `dist/WarningPanel.apk`.
+2. Open it, type the admin code `loliwin`.
+3. Add a person: a name and the same secret word he subscribed to. Repeat for each friend.
+4. Pick a name, type a message, press a level:
+   - 1 Soft: normal notification.
+   - 2 Loud: high priority.
+   - 3 Extreme: urgent, re-sent every 30 s up to 20 times. Press "Stop repeating" to end it.
 
-## Setup (iPhone side needs a Mac with Xcode and a paid Apple Developer account)
-1. Apple Developer portal: App ID with Push Notifications, then an APNs Auth Key (.p8). Note Team ID and Key ID.
-2. Set your bundle id in `ios/project.yml`. `cd ios && brew install xcodegen && xcodegen && open CallWarning.xcodeproj`, choose your Team, install on his iPhone.
-3. He opens the app, taps Allow, and sends you the "device code" shown in the app.
-4. Install `dist/WarningPanel.apk` on your Android phone. Unlock with the admin code `loliwin`, add the friend by name with his device code, enter Team ID, Key ID, Bundle ID and the .p8 contents once (tick Sandbox for Xcode installs), then Save.
-5. Type a message and press a level.
-
-Critical Alerts (sound over silent) need an Apple-approved entitlement; not enabled.
+## Honest limits
+- The warning is a normal pop-up notification in the ntfy app. It is NOT a full-screen lock-him-out screen, and there is no "type the phrase to close it". A third-party relay app can't do that.
+- Anyone who knows the secret word can send to him, so keep it private and long.
+- ntfy.sh is a free public relay; messages pass through it.
