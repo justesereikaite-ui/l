@@ -54,8 +54,8 @@ do
     if IS_MOBILE then
         -- phones: normal text size, window stretched to fill most of the screen
         scale = 1
-        BASE_W = math.floor(math.clamp(vp.X * 0.95, 550, 1000))
-        BASE_H = math.floor(math.max(vp.Y * 0.94, 200))
+        BASE_W = math.floor(math.clamp(vp.X * 0.82, 550, 860))
+        BASE_H = math.floor(math.max(vp.Y * 0.88, 200))
     else
         scale = math.clamp(math.min(0.92 * vp.X / BASE_W, 0.88 * vp.Y / BASE_H), 0.7, 1.3)
     end
@@ -181,6 +181,43 @@ task.defer(function()
         end
     end
 end)
+
+------------------------------------------------------------------ drag by the title bar (touch + mouse)
+do
+    local UIS = game:GetService("UserInputService")
+    local outer = (Library.Window and Library.Window.Holder) or (Library.ScreenGui and Library.ScreenGui:FindFirstChild("Window"))
+    if outer then
+        local grip = Instance.new("Frame")
+        grip.Name = "AwDragGrip"
+        grip.BackgroundTransparency = 1
+        grip.Size = UDim2.new(1, 0, 0, 25 * (Library.DPIScale or 1))
+        grip.ZIndex = 50
+        grip.Active = true
+        grip.Parent = outer
+
+        local dragInput, startPos, startFramePos
+        grip.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragInput, startPos, startFramePos = input, input.Position, outer.Position
+                local conn
+                conn = input.Changed:Connect(function()
+                    if input.UserInputState == Enum.UserInputState.End then
+                        dragInput = nil
+                        conn:Disconnect()
+                    end
+                end)
+            end
+        end)
+        Library:GiveSignal(UIS.InputChanged:Connect(function(input)
+            if not dragInput then return end
+            local okType = input == dragInput or input.UserInputType == Enum.UserInputType.MouseMovement
+            if not okType then return end
+            local delta = input.Position - startPos
+            outer.Position = UDim2.new(startFramePos.X.Scale, startFramePos.X.Offset + delta.X,
+                                       startFramePos.Y.Scale, startFramePos.Y.Offset + delta.Y)
+        end))
+    end
+end
 
 ------------------------------------------------------------------ SETTINGS tab
 local gMenu = Tabs.Settings:AddLeftGroupbox("Menu")
