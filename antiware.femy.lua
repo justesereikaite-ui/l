@@ -517,44 +517,32 @@ local function rageUpdateVoid()
     end
 end
 
--- Combat UI
+-- Combat UI: only the method (engine) is selectable; everything else is baked to best values.
+-- Void spam sits in front of the ragebot; you only set its shoot/hide time (same idea as the dump).
 local gRage = Tabs.Combat:AddLeftGroupbox("Ragebot")
+gRage:AddToggle("RageVoidSpam", { Text = "Void spam", Default = false,
+    Tooltip = "Hide underground between shots. Set the times below." })
+gRage:AddSlider("RageVoidShoot", { Text = "Void shoot time", Default = 1, Min = 0.1, Max = 2, Rounding = 1, Suffix = " s" })
+gRage:AddSlider("RageVoidHide", { Text = "Void hide time", Default = 1, Min = 0.1, Max = 2, Rounding = 1, Suffix = " s" })
+gRage:AddDivider()
 gRage:AddToggle("RageEnabled", { Text = "Ragebot", Default = false,
     Tooltip = "Rivals-specific, server-side. Shows 'unavailable' if the game's modules don't resolve." })
     :AddKeyPicker("RageKey", { Default = "E", Mode = "Toggle", SyncToggleState = true, Text = "Ragebot" })
-gRage:AddDropdown("RageEngine", { Text = "Engine", Values = { "Ragebot V2", "Frie Rage" }, Default = "Ragebot V2" })
-gRage:AddDropdown("RageHitPart", { Text = "Hit part", Values = { "Head", "HumanoidRootPart", "UpperTorso", "Closest", "Random" }, Default = "Head" })
-gRage:AddSlider("RageAttempts", { Text = "Shoot attempts", Default = 1, Min = 1, Max = 3, Rounding = 0 })
-
-local gV2 = Tabs.Combat:AddRightGroupbox("V2 options")
-gV2:AddToggle("RagePrediction", { Text = "Prediction", Default = true })
-gV2:AddSlider("RagePredMult", { Text = "Prediction mult", Default = 1.2, Min = 0.1, Max = 3, Rounding = 1 })
-gV2:AddToggle("RageVoidSpam", { Text = "Void spam", Default = false })
-gV2:AddSlider("RageVoidShoot", { Text = "Void shoot time", Default = 1, Min = 0.1, Max = 2, Rounding = 1, Suffix = " s" })
-gV2:AddSlider("RageVoidHide", { Text = "Void hide time", Default = 1, Min = 0.1, Max = 2, Rounding = 1, Suffix = " s" })
-
-local gFrie = Tabs.Combat:AddRightGroupbox("Frie options")
-gFrie:AddDropdown("RagePriority", { Text = "Target priority", Values = { "Closest", "Furthest", "Lowest Health" }, Default = "Closest" })
-gFrie:AddToggle("RageHitJitter", { Text = "Hit-part jitter", Default = false })
-gFrie:AddToggle("RageEvasion", { Text = "Pre-fire evasion", Default = false })
+gRage:AddDropdown("RageEngine", { Text = "Method", Values = { "Ragebot V2", "Frie Rage" }, Default = "Ragebot V2" })
 
 local rageStatus = gRage:AddLabel("Status: off", true)
 
+-- baked-in best values (no UI): everything on, head shots, prediction + evasion enabled
+rb2Cfg.AutoTarget, rb2Cfg.HitPart, rb2Cfg.ShootAttempts = true, "Head", 1
+rb2Cfg.Prediction, rb2Cfg.PredictionMult = true, 1.2
+frCfg.AutoTarget, frCfg.HitPart, frCfg.ShootAttempts = true, "Head", 1
+frCfg.TargetPriority, frCfg.HitPartJitter, frCfg.Evasion = "Closest", false, true
+
 local function rageSyncCfg()
-    local engineOn = Toggles.RageEnabled.Value
-    rageCfg.Engine = engineOn and Options.RageEngine.Value or "off"
-    rb2Cfg.HitPart = Options.RageHitPart.Value
-    rb2Cfg.ShootAttempts = Options.RageAttempts.Value
-    rb2Cfg.Prediction = Toggles.RagePrediction.Value
-    rb2Cfg.PredictionMult = Options.RagePredMult.Value
+    rageCfg.Engine = Toggles.RageEnabled.Value and Options.RageEngine.Value or "off"
     rb2Cfg.VoidSpam = Toggles.RageVoidSpam.Value
     rb2Cfg.VoidShootTime = Options.RageVoidShoot.Value
     rb2Cfg.VoidHideTime = Options.RageVoidHide.Value
-    frCfg.HitPart = Options.RageHitPart.Value
-    frCfg.ShootAttempts = Options.RageAttempts.Value
-    frCfg.TargetPriority = Options.RagePriority.Value
-    frCfg.HitPartJitter = Toggles.RageHitJitter.Value
-    frCfg.Evasion = Toggles.RageEvasion.Value
 end
 
 local function rageStep()
