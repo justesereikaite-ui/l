@@ -301,13 +301,36 @@ local function rageHitPart(char, partName)
     end
     return char:FindFirstChild(partName) or char:FindFirstChild("Head")
 end
+-- Find a ModuleScript by name anywhere under the likely roots (paths move between Rivals builds).
+local function findModule(name)
+    local roots = {
+        LocalPlayer:FindFirstChild("PlayerScripts"),
+        LocalPlayer:FindFirstChild("PlayerGui"),
+        ReplicatedStorage,
+        game:GetService("ReplicatedFirst"),
+    }
+    for _, root in ipairs(roots) do
+        if root then
+            for _, d in ipairs(root:GetDescendants()) do
+                if d:IsA("ModuleScript") and d.Name == name then return d end
+            end
+        end
+    end
+    return nil
+end
+local function requireNamed(name)
+    local mod = findModule(name)
+    if not mod then return false, nil end
+    local ok, result = pcall(require, mod)
+    return ok, ok and result or nil
+end
 local function rageHookModules()
     if rageState.modules then return true end
-    local ok1, fighter = pcall(function() return require(LocalPlayer.PlayerScripts.Controllers.FighterController) end)
-    local ok2, camcontrol = pcall(function() return require(LocalPlayer.PlayerScripts.Controllers.CameraController) end)
-    local ok3, enums = pcall(function() return require(ReplicatedStorage.Modules.EnumLibrary) end)
-    local ok4, utility = pcall(function() return require(ReplicatedStorage.Modules.Utility) end)
-    -- record exactly which path(s) failed, so the status line names the real problem
+    local ok1, fighter   = requireNamed("FighterController")
+    local ok2, camcontrol = requireNamed("CameraController")
+    local ok3, enums     = requireNamed("EnumLibrary")
+    local ok4, utility   = requireNamed("Utility")
+    -- record exactly which module(s) weren't found/loadable, so the status names the real problem
     local missing = {}
     if not ok1 then missing[#missing + 1] = "FighterController" end
     if not ok2 then missing[#missing + 1] = "CameraController" end
