@@ -13,7 +13,7 @@ No server means: the Panel cannot see whether he confirmed. Press "Stop repeatin
 1. Apple Developer portal: App ID with Push Notifications, then an APNs Auth Key (.p8). Note Team ID and Key ID.
 2. Set your bundle id in `ios/project.yml`. `cd ios && brew install xcodegen && xcodegen && open CallWarning.xcodeproj`, choose your Team, install on his iPhone.
 3. He opens the app, taps Allow, and sends you the "device code" shown in the app.
-4. Install `dist/WarningPanel.apk` on your Android phone. Enter Team ID, Key ID, Bundle ID, the device code and paste the .p8 contents, tick Sandbox for Xcode installs (untick for TestFlight), then Save.
+4. Install `dist/WarningPanel.apk` on your Android phone. Unlock with the admin code `loliwin`, add the friend by name with his device code, enter Team ID, Key ID, Bundle ID and the .p8 contents once (tick Sandbox for Xcode installs), then Save.
 5. Type a message and press a level.
 
 Critical Alerts (sound over silent) need an Apple-approved entitlement; not enabled.

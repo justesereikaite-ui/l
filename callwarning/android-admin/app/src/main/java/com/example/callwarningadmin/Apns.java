@@ -26,13 +26,13 @@ public final class Apns {
     }
 
     /** Returns "OK" or a short error text. */
-    public static String send(Settings s, String id, int level, String message, String phrase) {
+    public static String send(Settings s, String token, String id, int level, String message, String phrase) {
         try {
             PrivateKey key = ApnsJwt.parseP8(s.p8);
             String jwt = ApnsJwt.create(key, s.keyId, s.teamId, System.currentTimeMillis() / 1000);
             String host = s.sandbox ? "https://api.sandbox.push.apple.com" : "https://api.push.apple.com";
             Request req = new Request.Builder()
-                    .url(host + "/3/device/" + s.deviceToken)
+                    .url(host + "/3/device/" + token)
                     .header("authorization", "bearer " + jwt)
                     .header("apns-topic", s.bundleId)
                     .header("apns-push-type", "alert")
