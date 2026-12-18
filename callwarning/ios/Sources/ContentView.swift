@@ -9,6 +9,12 @@ struct ContentView: View {
             Text("Call Warning").font(.title.bold())
             Text(model.status).multilineTextAlignment(.center).foregroundStyle(.secondary)
 
+            if model.notificationsDenied {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }.buttonStyle(.borderedProminent)
+            }
+
             if let w = model.active, w.level < 3 {
                 VStack(spacing: 12) {
                     Text(w.message).font(.title3).multilineTextAlignment(.center)

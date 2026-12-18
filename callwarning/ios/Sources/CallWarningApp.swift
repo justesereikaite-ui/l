@@ -23,7 +23,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else {
-                Task { @MainActor in WarningModel.shared.status = "Notifications are off. Enable them in Settings." }
+                Task { @MainActor in
+                    WarningModel.shared.status = "Notifications are off. Enable them in Settings."
+                    WarningModel.shared.notificationsDenied = true
+                }
                 return
             }
             DispatchQueue.main.async { application.registerForRemoteNotifications() }

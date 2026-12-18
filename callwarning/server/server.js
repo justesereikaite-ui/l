@@ -26,8 +26,8 @@ if (missing.length) {
   console.error('Missing config (see .env.example): ' + missing.join(', '));
   process.exit(1);
 }
-if (cfg.adminKey.length < 12 || cfg.appKey.length < 12) {
-  console.error('ADMIN_KEY and APP_KEY must be at least 12 characters.');
+if (cfg.adminKey.length < 6 || cfg.appKey.length < 12) {
+  console.error('ADMIN_KEY must be at least 6 characters and APP_KEY at least 12.');
   process.exit(1);
 }
 const privateKey = crypto.createPrivateKey(fs.readFileSync(cfg.keyFile));

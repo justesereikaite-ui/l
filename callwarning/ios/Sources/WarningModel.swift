@@ -15,6 +15,7 @@ final class WarningModel: ObservableObject {
 
     @Published var active: ActiveWarning?
     @Published var status = "Starting..."
+    @Published var notificationsDenied = false
     private(set) var deviceToken: String?
 
     private func request(_ path: String, method: String = "GET", body: [String: String]? = nil) -> URLRequest? {
