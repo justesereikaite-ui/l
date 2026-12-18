@@ -1,4 +1,4 @@
--- Anti-cheat bypass block extracted verbatim from fetched.lua lines 1-82 (runs before the Kicia loader).
+-- Anti-cheat bypass block extracted verbatim from fetched.lua lines 1-85 (runs before the Kicia loader).
 local LocalPlayer = game:GetService("Players").LocalPlayer
 
 local _stbl; _stbl = hookfunction(getrenv().setmetatable, newcclosure(function(tbl, mt)
@@ -83,3 +83,6 @@ pcall(function()
                 end)
                 break
             end
+        end
+    end
+end)
