@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warning panel</title>
+<style>
+body{font:16px system-ui,sans-serif;max-width:560px;margin:20px auto;padding:0 14px;background:#111;color:#eee}
+input,textarea,button{font:inherit;width:100%;box-sizing:border-box;padding:10px;margin:6px 0;border-radius:8px;border:1px solid #444;background:#1c1c1c;color:#eee}
+button{cursor:pointer;border:0;font-weight:600}.l1{background:#2f7d4f}.l2{background:#c9811a}.l3{background:#b3261e}.c{background:#444}
+.card{background:#1c1c1c;border-radius:10px;padding:12px;margin:12px 0}small{color:#999}
+</style></head><body>
+<h2>Warning panel</h2>
+<div class="card"><input id="key" type="password" placeholder="Admin key"><small id="dev">Enter key to connect</small></div>
+<div class="card">
+<textarea id="msg" rows="3" maxlength="300" placeholder="Type your warning..."></textarea>
+<input id="phrase" value="yes ok i will answer my calls" maxlength="100">
+<small>Phrase he must type to close level 3 (the code 123 also works).</small>
+<button class="l1" onclick="send(1)">1 - Soft reminder</button>
+<button class="l2" onclick="send(2)">2 - Loud warning</button>
+<button class="l3" onclick="send(3)">3 - EXTREME (repeats until he confirms)</button>
+<button class="c" onclick="cancel()">Cancel active warning</button>
+<small id="out"></small>
+</div>
+<div class="card"><b>Active</b><div id="active">-</div></div>
+<div class="card"><b>History</b><div id="hist">-</div></div>
+<script>
+const $=id=>document.getElementById(id);
+$('key').value=localStorage.k||'';
+const H=()=>({'content-type':'application/json','x-admin-key':$('key').value});
+const lv=['','Soft','Loud','EXTREME'];
+function line(w){const s=w.ackedAt?('confirmed ('+w.ackHow+') '+new Date(w.ackedAt).toLocaleTimeString()):'NOT confirmed';
+ return lv[w.level]+': "'+w.message+'" - '+s+(w.level==3&&!w.ackedAt?' - resends '+w.repeats:'');}
+async function send(l){localStorage.k=$('key').value;
+ const r=await fetch('/api/send',{method:'POST',headers:H(),body:JSON.stringify({level:l,message:$('msg').value,phrase:$('phrase').value})});
+ const j=await r.json();$('out').textContent=r.ok?('Sent to '+j.devices+' device(s): '+j.results.join(', ')):('Error: '+j.error);poll();}
+async function cancel(){await fetch('/api/cancel',{method:'POST',headers:H(),body:'{}'});poll();}
+async function poll(){try{const r=await fetch('/api/status',{headers:H()});if(!r.ok){$('dev').textContent='Wrong key / no connection';return;}
+ const j=await r.json();$('dev').textContent='Registered devices: '+j.devices;
+ $('active').textContent=j.active?line(j.active):'-';
+ $('hist').replaceChildren(...j.history.map(w=>{const d=document.createElement('div');d.textContent=line(w);return d;}));}catch(e){}}
+setInterval(poll,3000);poll();
+</script></body></html>
