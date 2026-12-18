@@ -36,7 +36,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
-        Task { @MainActor in await WarningModel.shared.register(token: hex) }
+        Task { @MainActor in
+            WarningModel.shared.deviceToken = hex
+            WarningModel.shared.status = "Ready. Send your device code to the person who warns you."
+        }
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {

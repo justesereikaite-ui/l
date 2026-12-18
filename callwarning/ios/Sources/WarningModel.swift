@@ -1,67 +1,51 @@
 import Foundation
 import SwiftUI
+import UserNotifications
 
-struct ActiveWarning: Decodable, Equatable {
+struct ActiveWarning: Equatable {
     let id: String
     let level: Int
     let message: String
     let phrase: String
-    let acked: Bool
+
+    /// Reads the custom fields the Android panel puts next to "aps".
+    static func from(userInfo: [AnyHashable: Any], body: String) -> ActiveWarning? {
+        guard let id = userInfo["id"] as? String, !id.isEmpty,
+              let level = userInfo["level"] as? Int, (1...3).contains(level) else { return nil }
+        return ActiveWarning(id: id, level: level, message: body, phrase: (userInfo["phrase"] as? String) ?? "")
+    }
 }
 
 @MainActor
 final class WarningModel: ObservableObject {
     static let shared = WarningModel()
+    private let ackedKey = "ackedWarningIDs"
 
     @Published var active: ActiveWarning?
     @Published var status = "Starting..."
     @Published var notificationsDenied = false
-    private(set) var deviceToken: String?
+    @Published var deviceToken: String?
 
-    private func request(_ path: String, method: String = "GET", body: [String: String]? = nil) -> URLRequest? {
-        guard Config.isConfigured, let url = URL(string: Config.serverURL + path) else { return nil }
-        var r = URLRequest(url: url, timeoutInterval: 15)
-        r.httpMethod = method
-        r.setValue(Config.appKey, forHTTPHeaderField: "x-app-key")
-        if let body {
-            r.setValue("application/json", forHTTPHeaderField: "content-type")
-            r.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        }
-        return r
-    }
-
-    func register(token: String) async {
-        deviceToken = token
-        guard let r = request("/api/register", method: "POST", body: ["token": token]) else {
-            status = "Server not configured in Config.swift"
-            return
-        }
-        do {
-            let (_, resp) = try await URLSession.shared.data(for: r)
-            status = (resp as? HTTPURLResponse)?.statusCode == 200 ? "Connected. Warnings are on." : "Server rejected registration"
-        } catch {
-            status = "Cannot reach server"
-        }
-    }
-
+    /// Looks at warnings still sitting in the notification center and shows the newest unconfirmed one.
     func refresh() async {
-        guard let r = request("/api/active") else { return }
-        struct Reply: Decodable { let active: ActiveWarning? }
-        guard let (data, resp) = try? await URLSession.shared.data(for: r),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let reply = try? JSONDecoder().decode(Reply.self, from: data) else { return }
-        active = (reply.active?.acked == false) ? reply.active : nil
+        let acked = Set(UserDefaults.standard.stringArray(forKey: ackedKey) ?? [])
+        let delivered = await UNUserNotificationCenter.current().deliveredNotifications()
+        active = delivered
+            .sorted { $0.date > $1.date }
+            .compactMap { ActiveWarning.from(userInfo: $0.request.content.userInfo, body: $0.request.content.body) }
+            .first { !acked.contains($0.id) }
     }
 
-    func acknowledge(how: String) async {
-        guard let w = active, let r = request("/api/ack", method: "POST", body: ["id": w.id, "how": how]) else { return }
-        if let (_, resp) = try? await URLSession.shared.data(for: r),
-           (resp as? HTTPURLResponse)?.statusCode == 200 {
-            active = nil
-        }
+    func acknowledge() {
+        guard let w = active else { return }
+        var acked = UserDefaults.standard.stringArray(forKey: ackedKey) ?? []
+        acked.append(w.id)
+        UserDefaults.standard.set(Array(acked.suffix(50)), forKey: ackedKey)
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        active = nil
     }
 
-    /// Pure check, used by the blocking screen.
+    /// Pure check, used by the blocking screen. Returns how it was unlocked, or nil.
     nonisolated static func unlockMethod(input: String, phrase: String) -> String? {
         func norm(_ s: String) -> String {
             s.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")

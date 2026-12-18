@@ -1,17 +1,19 @@
-# Call Warning (consent-based)
+# Call Warning (consent-based, no server)
 
-Your friend installs the iOS app and allows notifications. You send warnings from the admin page. He can delete the app at any time.
+Your friend installs the iPhone app and allows notifications. You send warnings from the Android "Warning Panel" app straight to Apple's push service. He can delete the app any time.
 
 ## Levels
-1. Soft: normal notification with default sound.
-2. Loud: Time Sensitive notification (breaks through Focus modes). Sound is the default alert sound; iOS does not let any app override the silent switch without Critical Alerts.
-3. Extreme: Time Sensitive and re-sent every 30 s (max 20) until he opens the app and types your phrase or `123`. A full-screen red screen appears when he opens the app. iOS cannot force the app open.
+1. Soft: normal notification.
+2. Loud: Time Sensitive notification (breaks through Focus). Default alert sound; iOS only allows overriding the silent switch with Apple-approved Critical Alerts.
+3. Extreme: Time Sensitive, re-sent every 30 s (max 20) while the Panel app is open. When he opens the iPhone app a full-screen red screen asks for your phrase or `123`. iOS cannot force the app open.
 
-## Setup (needs a Mac with Xcode and a paid Apple Developer account)
-1. Apple Developer: create an App ID with Push Notifications, then an APNs Auth Key (.p8). Note Team ID, Key ID.
-2. `ios/Sources/Config.swift`: set `serverURL` and `appKey`. Change the bundle id in `ios/project.yml` to yours (it must equal `APNS_BUNDLE_ID`).
-3. `cd ios && brew install xcodegen && xcodegen && open CallWarning.xcodeproj`, set your Team under Signing, install on his iPhone (cable, TestFlight or ad hoc).
-4. Server (Node 18+, no dependencies, must be reachable over HTTPS): set the variables from `server/.env.example`, then `node server.js`. Open the server URL, enter ADMIN_KEY.
-5. `APNS_SANDBOX=1` for Xcode-installed builds, `0` for TestFlight/App Store.
+No server means: the Panel cannot see whether he confirmed. Press "Stop repeating" yourself.
 
-Critical Alerts (sound over silent mode) need an Apple-approved entitlement. When you have it, add `com.apple.developer.usernotifications.critical-alerts` to the entitlements, add `.criticalAlert` to the authorization options in `CallWarningApp.swift`, and set `APNS_CRITICAL=1`.
+## Setup (iPhone side needs a Mac with Xcode and a paid Apple Developer account)
+1. Apple Developer portal: App ID with Push Notifications, then an APNs Auth Key (.p8). Note Team ID and Key ID.
+2. Set your bundle id in `ios/project.yml`. `cd ios && brew install xcodegen && xcodegen && open CallWarning.xcodeproj`, choose your Team, install on his iPhone.
+3. He opens the app, taps Allow, and sends you the "device code" shown in the app.
+4. Install `dist/WarningPanel.apk` on your Android phone. Enter Team ID, Key ID, Bundle ID, the device code and paste the .p8 contents, tick Sandbox for Xcode installs (untick for TestFlight), then Save.
+5. Type a message and press a level.
+
+Critical Alerts (sound over silent) need an Apple-approved entitlement; not enabled.
