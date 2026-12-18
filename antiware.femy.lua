@@ -147,7 +147,7 @@ gOrbit:AddToggle("OrbitEnabled", { Text = "Enable orbit", Default = false })
     :AddKeyPicker("OrbitKey", { Default = "G", Mode = "Toggle", SyncToggleState = true, Text = "Orbit" })
 gOrbit:AddToggle("OrbitTeamCheck", { Text = "Team check", Default = true })
 gOrbit:AddDropdown("OrbitMethod", { Text = "Method", Values = { "Circle", "Roundy" }, Default = "Circle",
-    Tooltip = "Circle: snap to enemy, ring around them. Roundy: behind 5, up 3, 2-stud vertical sway." })
+    Tooltip = "Circle: snap to enemy, ring around them. Roundy: up above enemy, 2-stud vertical sway." })
 gOrbit:AddSlider("OrbitSpeed", { Text = "Orbit speed", Default = 720, Min = 0, Max = 3600, Rounding = 0, Suffix = " deg/s" })
 gOrbit:AddSlider("OrbitRadius", { Text = "Radius", Default = 4, Min = 0, Max = 40, Rounding = 1, Suffix = " st" })
 
@@ -182,9 +182,9 @@ local function orbitStep(dt)
     local cosv, sinv = math.cos(orbitAngle), math.sin(orbitAngle)
     local pos
     if Options.OrbitMethod.Value == "Roundy" then
-        local behind = enemy.CFrame.LookVector * -5
+        -- teleport up above the enemy, 2-stud vertical sway, circle at selected speed
         local sway = math.sin(orbitAngle * 2) * 2
-        pos = center + behind + Vector3.new(cosv * r, 3 + sway, sinv * r)
+        pos = center + Vector3.new(cosv * r, 3 + sway, sinv * r)
     else -- Circle
         pos = center + Vector3.new(cosv * r, 0, sinv * r)
     end
