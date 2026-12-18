@@ -46,11 +46,19 @@ ThemeManager.BuiltInThemes["Antiware"] = { 0, { FontColor = "ebe1e1", MainColor 
 ThemeManager.DefaultTheme = "Antiware"
 
 ------------------------------------------------------------------ scale to screen
-local BASE_W, BASE_H = 560, IS_MOBILE and 330 or 460
+local BASE_W, BASE_H = 560, 460
 do
     local cam = Workspace.CurrentCamera
     local vp = (cam and cam.ViewportSize.X > 5) and cam.ViewportSize or Vector2.new(1280, 720)
-    local scale = math.clamp(math.min(0.92 * vp.X / BASE_W, 0.88 * vp.Y / BASE_H), 0.7, 1.3)
+    local scale
+    if IS_MOBILE then
+        -- phones: normal text size, window stretched to fill most of the screen
+        scale = 1
+        BASE_W = math.floor(math.clamp(vp.X * 0.8, 550, 760))
+        BASE_H = math.floor(math.max(vp.Y * 0.92, 200))
+    else
+        scale = math.clamp(math.min(0.92 * vp.X / BASE_W, 0.88 * vp.Y / BASE_H), 0.7, 1.3)
+    end
     if type(env.AntiwareScale) == "number" then scale = math.clamp(env.AntiwareScale / 100, 0.5, 2) end
     Library:SetDPIScale(math.floor(scale * 100 + 0.5))
 end
@@ -72,6 +80,12 @@ local Tabs = {
     HVH      = Window:AddTab("HVH"),
     Settings = Window:AddTab("Settings"),
 }
+
+-- groupboxes so each tab shows content when opened (features go here later)
+for _, name in ipairs({ "Main", "Combat", "HVH" }) do
+    Tabs[name]:AddLeftGroupbox(name):AddLabel("Nothing here yet.", true)
+    Tabs[name]:AddRightGroupbox("Info"):AddLabel("antiware.femy | " .. name, true)
+end
 
 ------------------------------------------------------------------ "Toggle UI" button on PC (same look as the fork's mobile one)
 if not IS_MOBILE then
