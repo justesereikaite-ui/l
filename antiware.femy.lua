@@ -357,6 +357,10 @@ local function rageHookModules()
 end
 local function rageSurface()
     local entity = rageState.localfighter and rageState.localfighter.Entity
+    if not entity then
+        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        entity = hrp and { RootPart = hrp } or nil
+    end
     if rageState.csync and rageState.orbit.savedpos and entity and entity.RootPart then
         pcall(function() entity.RootPart.CFrame = rageState.orbit.savedpos end)
     end
@@ -397,7 +401,8 @@ local function rageFireAt(char, ent, gun)
     local pos = root.Position + (gun and Vector3.new(0, GUN_UP, 0) or Vector3.new(0, -FIST_DOWN, 0)) + offset
     local spin = gun and CFrame.identity or CFrame.Angles(0, os.clock() * math.rad(1080), 0)
     pcall(function() ent.RootPart.CFrame = CFrame.new(pos) * spin * PRONE end)
-    local equipped = rageState.localfighter.EquippedItem
+    if not rageState.modules then return end   -- teleport-only mode
+    local equipped = rageState.localfighter and rageState.localfighter.EquippedItem
     local objId = equipped and equipped:Get("ObjectID")
     if not objId then return end
     local utility = rageState.modules.utility
@@ -419,10 +424,25 @@ end
 
 -- Each frame: flicker the body across EVERY valid enemy and fire, then snap back. Kills the whole lobby fast.
 local function rageBurst()
-    local ent = rageState.localfighter and rageState.localfighter.Entity
+    -- no game modules: move our own character instead (teleport only, no shooting)
+    local fallback = not (rageState.localfighter and rageState.localfighter.Entity)
+    local ent
+    if fallback then
+        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        ent = hrp and { RootPart = hrp } or nil
+    else
+        ent = rageState.localfighter.Entity
+    end
     if not (ent and ent.RootPart) then rageState.lastFired = 0; return end
-    rageState.orbit.savedpos = ent.RootPart.CFrame
+    if fallback then
+        -- stay on the target; remember where we were only once, restored on disable
+        if not rageState.csync then rageState.orbit.savedpos = ent.RootPart.CFrame end
+        ent.RootPart.AssemblyLinearVelocity = Vector3.zero
+    else
+        rageState.orbit.savedpos = ent.RootPart.CFrame
+    end
     rageState.csync = true
+    rageState.fallback = fallback
     if rb2Cfg.VoidSpam and rageState.void.phase == "hide" then
         pcall(function() ent.RootPart.CFrame = CFrame.new(math.random(-10000, 10000), -99999999999, math.random(-10000, 10000)) end)
         rageState.lastFired = 0
@@ -466,7 +486,7 @@ local function rageBurst()
     end
     rageState.target = target
     rageState.lastFired = target and 1 or 0
-    pcall(function() ent.RootPart.CFrame = rageState.orbit.savedpos end)
+    if not fallback then pcall(function() ent.RootPart.CFrame = rageState.orbit.savedpos end) end
 end
 local function rageTickAmmo()
     local item = rageState.localfighter and rageState.localfighter.EquippedItem
@@ -524,9 +544,11 @@ local function rageStep()
         rageStatus:SetText("Status: off")
         return
     end
-    if not rageHookModules() then
-        rageStatus:SetText("Status: missing " .. (rageState.missing or "game modules"))
-        return
+    -- retry the module search at most every 2 s (it scans whole folders)
+    local hooked = rageState.modules ~= nil
+    if not hooked and os.clock() - (rageState.lastHookTry or 0) > 2 then
+        rageState.lastHookTry = os.clock()
+        hooked = rageHookModules()
     end
     rageTickAmmo()
     rageUpdateVoid()
@@ -536,12 +558,13 @@ local function rageStep()
     elseif rb2Cfg.VoidSpam and rageState.void.phase == "hide" then status = "void hide"
     elseif (rageState.lastFired or 0) > 0 then status = "attacking"
     else status = "no targets" end
+    if not hooked then status = status .. " (tp only, missing " .. (rageState.missing or "modules") .. ")" end
     rageStatus:SetText("Status: " .. status)
 end
 
 -- second fire pass per frame (after physics) to double the rate
 Library:GiveSignal(RunService.Heartbeat:Connect(function()
-    if rageCfg.Engine ~= "on" or not rageState.modules then return end
+    if rageCfg.Engine ~= "on" then return end
     pcall(rageBurst)
 end))
 Library:GiveSignal(RunService.RenderStepped:Connect(function()
