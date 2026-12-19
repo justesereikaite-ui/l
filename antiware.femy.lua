@@ -278,18 +278,24 @@ local function rageTeammate(target)
     if LocalPlayer.Team ~= nil and target.Team ~= nil then return LocalPlayer.Team == target.Team end
     return false
 end
+-- root of a character: HumanoidRootPart, else PrimaryPart, else any Torso/Head
+local function charRoot(char)
+    if not char then return nil end
+    return char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+        or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("Head")
+end
 local function rageValid(char)
     if not char or not char.Parent then return false end
     local hum = char:FindFirstChildOfClass("Humanoid")
-    if not hum or hum.Health <= 0 then return false end
-    if not char:FindFirstChild("HumanoidRootPart") then return false end
+    if hum and hum.Health <= 0 then return false end   -- humanoid optional, dead ones skipped
+    if not charRoot(char) then return false end
     local owner = Players:GetPlayerFromCharacter(char)
     if not owner or rageTeammate(owner) then return false end
     return true
 end
 local function rageHitPart(char, partName)
     if partName == "Closest" then
-        local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        local myRoot = charRoot(LocalPlayer.Character)
         if not myRoot then return char:FindFirstChild("Head") end
         local best, bestD = nil, math.huge
         for _, part in ipairs(char:GetChildren()) do
@@ -362,7 +368,7 @@ end
 local function rageSurface()
     local entity = rageState.localfighter and rageState.localfighter.Entity
     if not entity then
-        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        local hrp = charRoot(LocalPlayer.Character)
         entity = hrp and { RootPart = hrp } or nil
     end
     if rageState.csync and rageState.orbit.savedpos and entity and entity.RootPart then
@@ -389,8 +395,8 @@ end
 
 -- Teleport the networked body onto one enemy and fire the shoot remote at their head.
 local function rageFireAt(char, ent, gun)
-    local part = rageHitPart(char, "Head")
-    local root = char:FindFirstChild("HumanoidRootPart")
+    local part = rageHitPart(char, "Head") or charRoot(char)
+    local root = charRoot(char)
     if not part or not root then return end
     local offset = Vector3.zero
     if frCfg.Evasion then
@@ -432,7 +438,7 @@ local function rageBurst()
     local fallback = not (rageState.localfighter and rageState.localfighter.Entity)
     local ent
     if fallback then
-        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        local hrp = charRoot(LocalPlayer.Character)
         ent = hrp and { RootPart = hrp } or nil
     else
         ent = rageState.localfighter.Entity
@@ -462,8 +468,10 @@ local function rageBurst()
     local list = {}
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LocalPlayer and player.Character and rageValid(player.Character) then
-            local root = player.Character:FindFirstChild("HumanoidRootPart")
-            if root and not root:FindFirstChild("Attachment") then list[#list + 1] = player.Character end
+            local root = charRoot(player.Character)
+            -- spawn shield = Attachment under the real HumanoidRootPart only
+            local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+            if root and not (hrp and hrp:FindFirstChild("Attachment")) then list[#list + 1] = player.Character end
         end
     end
     local target
@@ -474,10 +482,10 @@ local function rageBurst()
             if cur and table.find(list, cur) then
                 target = cur
             else
-                local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                local myRoot = charRoot(LocalPlayer.Character)
                 local bestD = math.huge
                 for _, c in ipairs(list) do
-                    local d = myRoot and (c.HumanoidRootPart.Position - myRoot.Position).Magnitude or 0
+                    local d = myRoot and (charRoot(c).Position - myRoot.Position).Magnitude or 0
                     if d < bestD then bestD, target = d, c end
                 end
             end
