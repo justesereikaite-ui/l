@@ -364,6 +364,29 @@ GodBox:AddToggle("God", { Text = "God mode", Default = false, Tooltip = "Client-
 GodBox:AddButton("Swap humanoid", swapHumanoid)
 Toggles.God:OnChanged(function() applyGod(Toggles.God.Value) end)
 
+-- Teleport
+local TpBox = CombatTab:AddLeftGroupbox("Teleport")
+local tpNames = playerNames()
+TpBox:AddDropdown("TpTarget", {
+    Values = tpNames,
+    Default = #tpNames > 0 and 1 or nil,
+    Multi = false,
+    Text = "Teleport to",
+})
+TpBox:AddButton("Teleport", function()
+    local name = Options.TpTarget.Value
+    local p = name and Players:FindFirstChild(name)
+    local th = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+    local tr = th and th.RootPart
+    local root = getRoot()
+    if not p then notify("Select a player first") return end
+    if not (tr and root) then notify("Target or your character not loaded") return end
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+    root.CFrame = tr.CFrame * CFrame.new(0, 0, 3) -- 3 studs behind the target
+    notify("Teleported to " .. p.Name)
+end)
+
 -- Fling
 local FlingBox = CombatTab:AddRightGroupbox("Fling")
 local names = playerNames()
@@ -424,6 +447,7 @@ end)
 
 local function refreshPlayers()
     pcall(function() Options.FlingTarget:SetValues(playerNames()) end)
+    pcall(function() Options.TpTarget:SetValues(playerNames()) end)
 end
 bind(Players.PlayerAdded, refreshPlayers)
 bind(Players.PlayerRemoving, function() task.defer(refreshPlayers) end)
