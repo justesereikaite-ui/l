@@ -406,30 +406,55 @@ local function trackPlayers()
 end
 bind(RunService.Heartbeat, trackPlayers)
 
-local tpBusy = false
+local tpBusy, tpCancel = false, false
+
+-- Asks the server to stream map cells (without moving us) in a growing square spiral around the
+-- map origin until the target's character appears. Needs StreamingEnabled games to be reachable at all.
+local SEARCH = { Step = 900, MaxRing = 7, TimeLimit = 90 }
+local function streamSearch(p)
+    local t0 = os.clock()
+    local root = getRoot()
+    local y = root and root.Position.Y or 0
+    local cells = 0
+    for ring = 0, SEARCH.MaxRing do
+        for i = -ring, ring do
+            for j = -ring, ring do
+                if math.max(math.abs(i), math.abs(j)) == ring then
+                    if tpCancel or os.clock() - t0 > SEARCH.TimeLimit or p.Parent ~= Players then return nil end
+                    pcall(function() LP:RequestStreamAroundAsync(Vector3.new(i * SEARCH.Step, y, j * SEARCH.Step), 1) end)
+                    cells += 1
+                    local r = rootOf(charOf(p))
+                    if r then return r end
+                    if cells % 12 == 0 then notify(("Searching map for %s... ring %d/%d"):format(p.Name, ring, SEARCH.MaxRing)) end
+                end
+            end
+        end
+    end
+    return nil
+end
+
 local function teleportTo(p)
     local root = getRoot()
     if not root then notify("Your character isn't loaded") return end
     local tr = rootOf(charOf(p))
     if not tr then
         local pos = lastSeen[p.UserId]
-        if not pos then
-            notify(("No position for %s | StreamingEnabled=%s | Player.Character=%s | model in Workspace=%s"):format(
-                p.Name, tostring(Workspace.StreamingEnabled), tostring(p.Character),
-                tostring(Workspace:FindFirstChild(p.Name, true))))
-            return
-        end
-        notify(p.Name .. " is out of range: going to last seen spot and waiting for them to load")
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.CFrame = CFrame.new(pos + Vector3.new(0, 5, 0))
-        pcall(function() LP:RequestStreamAroundAsync(pos) end)
-        local t0 = os.clock()
-        while os.clock() - t0 < 6 and not tr and p.Parent == Players do
-            task.wait(0.2)
-            tr = rootOf(charOf(p))
+        if pos then
+            notify(p.Name .. " out of range: streaming toward last seen spot")
+            pcall(function() LP:RequestStreamAroundAsync(pos, 2) end)
+            local t0 = os.clock()
+            while os.clock() - t0 < 3 and not tr and p.Parent == Players do
+                task.wait(0.2)
+                tr = rootOf(charOf(p))
+            end
         end
         if not tr then
-            notify(p.Name .. " still not loaded (dead/respawning, or they moved far from the last seen spot)")
+            notify(p.Name .. " not loaded - scanning the map for them (press Teleport again to cancel)")
+            tr = streamSearch(p)
+        end
+        if not tr then
+            notify(("Not found | StreamingEnabled=%s | Player.Character=%s | model in Workspace=%s"):format(
+                tostring(Workspace.StreamingEnabled), tostring(p.Character), tostring(Workspace:FindFirstChild(p.Name, true))))
             return
         end
         root = getRoot()
@@ -442,7 +467,8 @@ local function teleportTo(p)
 end
 
 TpBox:AddButton("Teleport", function()
-    if tpBusy then return end
+    if tpBusy then tpCancel = true notify("Cancelling teleport search") return end
+    tpCancel = false
     local name = Options.TpTarget.Value
     if not name then notify("Select a player first (dropdown is empty)") return end
     local p = Players:FindFirstChild(name)
