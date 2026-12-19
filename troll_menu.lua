@@ -383,17 +383,25 @@ TpBox:AddDropdown("TpTarget", {
     Text = "Teleport to",
 })
 TpBox:AddButton("Teleport", function()
-    local name = Options.TpTarget.Value
-    local p = name and Players:FindFirstChild(name)
-    local tr = p and rootOf(p.Character)
-    local root = getRoot()
-    if not p then notify("Select a player first") return end
-    if not root then notify("Your character isn't loaded") return end
-    if not tr then notify(p.Name .. " has no character loaded here (dead, respawning or too far away)") return end
-    root.AssemblyLinearVelocity = Vector3.zero
-    root.AssemblyAngularVelocity = Vector3.zero
-    root.CFrame = tr.CFrame * CFrame.new(0, 0, 3) -- 3 studs behind the target
-    notify("Teleported to " .. p.Name)
+    local ok, err = pcall(function()
+        local name = Options.TpTarget.Value
+        if not name then notify("Select a player first (dropdown is empty)") return end
+        local p = Players:FindFirstChild(name)
+        if not p then notify(name .. " left the game") return end
+        local root = getRoot()
+        local tr = rootOf(p.Character)
+        if not root then
+            notify("Your character: " .. tostring(LP.Character) .. " - no root part found") return
+        end
+        if not tr then
+            notify(p.Name .. " character=" .. tostring(p.Character) .. " - no root part (not streamed in / dead)") return
+        end
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        root.CFrame = tr.CFrame * CFrame.new(0, 0, 3) -- 3 studs behind the target
+        notify("Teleported to " .. p.Name)
+    end)
+    if not ok then notify("TP error: " .. tostring(err)) end
 end)
 
 -- Fling
