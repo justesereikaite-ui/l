@@ -265,7 +265,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local rageState = {
     modules = nil, localfighter = nil, oldcamupdate = nil, hooked = false,
-    csync = false, outofammo = false, lastFired = 0, missing = nil,
+    csync = false, outofammo = false, lastFired = 0, missing = nil, target = nil, meleeIndex = 0,
     orbit = { savedpos = nil, evadeAt = 0, evadeOffset = Vector3.zero },
     void = { phase = nil, lastswitch = 0, dur = 0 },
 }
@@ -408,7 +408,7 @@ local function rageFireAt(char, ent, gun)
         [utf8.char(2)] = part,
         [utf8.char(3)] = utility:EncodeCFrame(CFrame.new(0.43, 0.25, 0.42)),
     } }
-    local attempts = math.clamp(math.floor(frCfg.ShootAttempts or 1), 1, 3)
+    local attempts = math.clamp(math.floor(frCfg.ShootAttempts or 1), 1, 10)
     for _ = 1, attempts do
         pcall(function()
             ReplicatedStorage.Remotes.Replication.Fighter.UseItem:FireServer(
@@ -434,19 +434,38 @@ local function rageBurst()
         return
     end
     local gun = rageIsGun()
-    local fired = 0
+    -- valid, non-immune enemies
+    local list = {}
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LocalPlayer and player.Character and rageValid(player.Character) then
-            local char = player.Character
-            local root = char:FindFirstChild("HumanoidRootPart")
-            local immune = root ~= nil and root:FindFirstChild("Attachment") ~= nil
-            if not immune then
-                rageFireAt(char, ent, gun)
-                fired = fired + 1
-            end
+            local root = player.Character:FindFirstChild("HumanoidRootPart")
+            if root and not root:FindFirstChild("Attachment") then list[#list + 1] = player.Character end
         end
     end
-    rageState.lastFired = fired
+    local target
+    if #list > 0 then
+        if gun then
+            -- guns: lock the nearest enemy until it dies
+            local cur = rageState.target
+            if cur and table.find(list, cur) then
+                target = cur
+            else
+                local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                local bestD = math.huge
+                for _, c in ipairs(list) do
+                    local d = myRoot and (c.HumanoidRootPart.Position - myRoot.Position).Magnitude or 0
+                    if d < bestD then bestD, target = d, c end
+                end
+            end
+        else
+            -- melee: hop to the next enemy every tick
+            rageState.meleeIndex = (rageState.meleeIndex % #list) + 1
+            target = list[rageState.meleeIndex]
+        end
+        rageFireAt(target, ent, gun)
+    end
+    rageState.target = target
+    rageState.lastFired = target and 1 or 0
     pcall(function() ent.RootPart.CFrame = rageState.orbit.savedpos end)
 end
 local function rageTickAmmo()
@@ -489,7 +508,7 @@ gRage:AddToggle("RageEnabled", { Text = "Ragebot", Default = false,
 local rageStatus = gRage:AddLabel("Status: off", true)
 
 -- baked-in best values (no UI): head shots, evasion on, 1 shot per enemy per frame
-frCfg.ShootAttempts, frCfg.Evasion = 1, true
+frCfg.ShootAttempts, frCfg.Evasion = 10, true
 
 local function rageSyncCfg()
     rageCfg.Engine = Toggles.RageEnabled.Value and "on" or "off"
@@ -515,11 +534,16 @@ local function rageStep()
     local status
     if rageState.outofammo then status = "out of ammo"
     elseif rb2Cfg.VoidSpam and rageState.void.phase == "hide" then status = "void hide"
-    elseif (rageState.lastFired or 0) > 0 then status = ("attacking %d"):format(rageState.lastFired)
+    elseif (rageState.lastFired or 0) > 0 then status = "attacking"
     else status = "no targets" end
     rageStatus:SetText("Status: " .. status)
 end
 
+-- second fire pass per frame (after physics) to double the rate
+Library:GiveSignal(RunService.Heartbeat:Connect(function()
+    if rageCfg.Engine ~= "on" or not rageState.modules then return end
+    pcall(rageBurst)
+end))
 Library:GiveSignal(RunService.RenderStepped:Connect(function()
     local ok, err = pcall(rageStep)
     if not ok then warn("antiware.femy ragebot: " .. tostring(err)) end
