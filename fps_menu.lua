@@ -1,7 +1,7 @@
 -- FPS menu (LinoriaLib). Executor needs: writefile/readfile/isfile/makefolder, setfpscap,
 -- sethiddenproperty (grass), queue_on_teleport (auto-run after rejoin).
 
-local SCRIPT_URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/happy-thompson-qpjdlp/fps_menu.lua"
+local SCRIPT_URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/main/fps_menu.lua"
 local FOLDER, CFG = "AdeleFPS", "AdeleFPS/config.json"
 
 local Players     = game:GetService("Players")
