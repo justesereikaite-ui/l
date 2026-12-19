@@ -382,26 +382,66 @@ TpBox:AddDropdown("TpTarget", {
     Multi = false,
     Text = "Teleport to",
 })
-TpBox:AddButton("Teleport", function()
-    local ok, err = pcall(function()
-        local name = Options.TpTarget.Value
-        if not name then notify("Select a player first (dropdown is empty)") return end
-        local p = Players:FindFirstChild(name)
-        if not p then notify(name .. " left the game") return end
-        local root = getRoot()
-        local tr = rootOf(p.Character)
-        if not root then
-            notify("Your character: " .. tostring(LP.Character) .. " - no root part found") return
+-- Last position each player was seen at, so we can still head their way when streaming
+-- hides their character (StreamingEnabled games only replicate parts near you).
+local lastSeen, lastSeenAt = {}, 0
+local function trackPlayers()
+    if os.clock() - lastSeenAt < 0.5 then return end
+    lastSeenAt = os.clock()
+    for _, pl in ipairs(Players:GetPlayers()) do
+        if pl ~= LP then
+            local r = rootOf(pl.Character)
+            if r then lastSeen[pl.UserId] = r.Position end
+        end
+    end
+end
+bind(RunService.Heartbeat, trackPlayers)
+
+local tpBusy = false
+local function teleportTo(p)
+    local root = getRoot()
+    if not root then notify("Your character isn't loaded") return end
+    local tr = rootOf(p.Character)
+    if not tr then
+        local pos = lastSeen[p.UserId]
+        if not pos then
+            notify(p.Name .. " was never in range since you ran the script - get near them once, then retry")
+            return
+        end
+        notify(p.Name .. " is out of range: going to last seen spot and waiting for them to load")
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.CFrame = CFrame.new(pos + Vector3.new(0, 5, 0))
+        pcall(function() LP:RequestStreamAroundAsync(pos) end)
+        local t0 = os.clock()
+        while os.clock() - t0 < 6 and not tr and p.Parent == Players do
+            task.wait(0.2)
+            tr = rootOf(p.Character)
         end
         if not tr then
-            notify(p.Name .. " character=" .. tostring(p.Character) .. " - no root part (not streamed in / dead)") return
+            notify(p.Name .. " still not loaded (dead/respawning, or they moved far from the last seen spot)")
+            return
         end
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = Vector3.zero
-        root.CFrame = tr.CFrame * CFrame.new(0, 0, 3) -- 3 studs behind the target
-        notify("Teleported to " .. p.Name)
+        root = getRoot()
+        if not root then return end
+    end
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+    root.CFrame = tr.CFrame * CFrame.new(0, 0, 3) -- 3 studs behind the target
+    notify("Teleported to " .. p.Name)
+end
+
+TpBox:AddButton("Teleport", function()
+    if tpBusy then return end
+    local name = Options.TpTarget.Value
+    if not name then notify("Select a player first (dropdown is empty)") return end
+    local p = Players:FindFirstChild(name)
+    if not p then notify(name .. " left the game") return end
+    tpBusy = true
+    task.spawn(function()
+        local ok, err = pcall(teleportTo, p)
+        tpBusy = false
+        if not ok then notify("TP error: " .. tostring(err)) end
     end)
-    if not ok then notify("TP error: " .. tostring(err)) end
 end)
 
 -- Fling
