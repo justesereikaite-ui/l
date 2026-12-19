@@ -150,57 +150,157 @@ end
 
 ---------------------------------------------------------------- UI
 local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/Library.lua"))()
+local Options, Toggles = getgenv().Options, getgenv().Toggles
+
+-- red theme
+local RED       = Color3.fromRGB(220, 30, 45)
+local RED_DARK  = Color3.fromRGB(120, 12, 20)
+local BG        = Color3.fromRGB(14, 14, 16)
+local MAIN      = Color3.fromRGB(22, 22, 26)
+local OUTLINE   = Color3.fromRGB(48, 20, 24)
+local TEXT      = Color3.fromRGB(240, 240, 240)
+Library.FontColor       = TEXT
+Library.MainColor       = MAIN
+Library.BackgroundColor = BG
+Library.AccentColor     = RED
+Library.OutlineColor    = OUTLINE
+Library.AccentColorDark = Library:GetDarkerColor(RED)
+Library:UpdateColorsUsingRegistry()
+
+-- 2x bigger window, clamped so it always fits the screen
+local vp = (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
+local winW = math.floor(math.min(840, vp.X - 40))
+local winH = math.floor(math.min(680, vp.Y - 40))
 
 local Window = Library:CreateWindow({
-    Title = "FPS Menu", Center = true, AutoShow = false,
-    Size = UDim2.fromOffset(420, 300), TabPadding = 6, MenuFadeTime = 0.15,
+    Title = "FPS Menu  |  Performance & Visuals", Center = true, AutoShow = false,
+    Size = UDim2.fromOffset(winW, winH), TabPadding = 10, MenuFadeTime = 0.15,
 })
 local Tab = Window:AddTab("FPS")
-local L = Tab:AddLeftGroupbox("Performance")
-local R = Tab:AddRightGroupbox("Visuals")
+local MenuTab = Window:AddTab("Menu")
 
 loadSettings()
 
-L:AddToggle("FpsUnlock", { Text = "FPS Unlocker", Default = Settings.FpsUnlock,
+-- FPS tab ------------------------------------------------------------
+local Perf = Tab:AddLeftGroupbox("Performance")
+Perf:AddToggle("FpsUnlock", { Text = "FPS Unlocker", Default = Settings.FpsUnlock,
+    Tooltip = "Raises the frame cap to the value below",
     Callback = function(v) Settings.FpsUnlock = v; applyFps() end })
-L:AddSlider("FpsCap", { Text = "FPS Cap", Default = Settings.FpsCap, Min = 30, Max = 999, Rounding = 0,
+Perf:AddSlider("FpsCap", { Text = "FPS Cap", Default = Settings.FpsCap, Min = 30, Max = 999, Rounding = 0, Suffix = " fps",
     Callback = function(v) Settings.FpsCap = v; applyFps() end })
-L:AddToggle("NoGrass", { Text = "Grass Remover", Default = Settings.NoGrass,
+Perf:AddDivider()
+Perf:AddButton("60", function() Options.FpsCap:SetValue(60) end)
+    :AddButton("144", function() Options.FpsCap:SetValue(144) end)
+Perf:AddButton("240", function() Options.FpsCap:SetValue(240) end)
+    :AddButton("Max", function() Options.FpsCap:SetValue(999) end)
+
+local Render = Tab:AddLeftGroupbox("Rendering")
+Render:AddToggle("NoGrass", { Text = "Grass Remover", Default = Settings.NoGrass,
+    Tooltip = "Turns off terrain grass decoration",
     Callback = function(v) Settings.NoGrass = v; applyGrass() end })
-L:AddToggle("NoTextures", { Text = "No Textures", Default = Settings.NoTextures,
+Render:AddToggle("NoTextures", { Text = "No Textures", Default = Settings.NoTextures,
+    Tooltip = "SmoothPlastic parts, hides decals and textures",
     Callback = function(v) Settings.NoTextures = v; applyNoTextures() end })
 
-R:AddToggle("GraySky", { Text = "Gray Sky", Default = Settings.GraySky,
+local Vis = Tab:AddRightGroupbox("Visuals")
+Vis:AddToggle("GraySky", { Text = "Gray Sky", Default = Settings.GraySky,
+    Tooltip = "Removes skybox and clouds, flat gray sky",
     Callback = function(v) Settings.GraySky = v; applyGraySky() end })
-R:AddToggle("Stretch", { Text = "Stretch Axis", Default = Settings.Stretch,
+Vis:AddDivider()
+Vis:AddToggle("Stretch", { Text = "Stretch Axis", Default = Settings.Stretch,
+    Tooltip = "Stretched resolution",
     Callback = function(v) Settings.Stretch = v; applyStretch() end })
-R:AddSlider("StretchY", { Text = "Stretch Amount", Default = Settings.StretchY, Min = 0.3, Max = 1, Rounding = 2,
+Vis:AddSlider("StretchY", { Text = "Stretch Amount", Default = Settings.StretchY, Min = 0.3, Max = 1, Rounding = 2,
     Callback = function(v) Settings.StretchY = v end })
+Vis:AddButton("4:3 preset", function() Options.StretchY:SetValue(0.75) end)
+    :AddButton("Reset", function() Options.StretchY:SetValue(1) end)
 
--- screen buttons
+local Cfg = Tab:AddRightGroupbox("Config")
+local statusLabel = Cfg:AddLabel(isfile and isfile(CFG) and "Saved config loaded" or "No saved config yet", true)
+Cfg:AddButton("Save Settings", function()
+    local ok = saveSettings()
+    statusLabel:SetText(ok and ("Saved at " .. os.date("%H:%M:%S")) or "Save failed (no writefile)")
+    Library:Notify(ok and "Settings saved" or "Save failed", 3)
+end)
+Cfg:AddButton("Rejoin Roblox", function()
+    saveSettings(); Library:Notify("Rejoining...", 3); rejoin()
+end)
+
+-- Menu tab -----------------------------------------------------------
+local MenuBox = MenuTab:AddLeftGroupbox("Menu")
+MenuBox:AddLabel("Menu keybind"):AddKeyPicker("MenuKeybind", { Default = "RightShift", NoUI = true, Text = "Menu keybind" })
+Library.ToggleKeybind = Options.MenuKeybind
+MenuBox:AddToggle("ShowWatermark", { Text = "FPS Watermark", Default = true,
+    Callback = function(v) Library:SetWatermarkVisibility(v) end })
+MenuBox:AddButton("Unload", function() Library:Unload() end)
+
+local ColorBox = MenuTab:AddRightGroupbox("Accent")
+ColorBox:AddLabel("Accent color"):AddColorPicker("AccentPick", { Default = RED, Title = "Accent color",
+    Callback = function(c)
+        Library.AccentColor = c
+        Library.AccentColorDark = Library:GetDarkerColor(c)
+        Library:UpdateColorsUsingRegistry()
+    end })
+
+-- live FPS watermark
+Library:SetWatermarkVisibility(true)
+local frames, last = 0, os.clock()
+local wmConn = RunService.RenderStepped:Connect(function()
+    frames += 1
+    local now = os.clock()
+    if now - last >= 0.5 then
+        Library:SetWatermark(("FPS Menu  |  %d fps  |  %d ms"):format(
+            math.floor(frames / (now - last) + 0.5),
+            math.floor(LP:GetNetworkPing() * 1000 + 0.5)))
+        frames, last = 0, now
+    end
+end)
+
+-- screen buttons -----------------------------------------------------
+local TweenService = game:GetService("TweenService")
 local gui = Instance.new("ScreenGui")
 gui.Name, gui.ResetOnSpawn, gui.ZIndexBehavior = "AdeleFPSButtons", false, Enum.ZIndexBehavior.Sibling
 gui.Parent = (gethui and gethui()) or CoreGui
 
-local function mkButton(text, anchor, pos, size)
+local function mkButton(text, anchor, pos, size, textSize)
     local b = Instance.new("TextButton")
     b.Text, b.AnchorPoint, b.Position, b.Size = text, anchor, pos, size
-    b.BackgroundColor3, b.TextColor3 = Color3.fromRGB(28, 28, 28), Color3.new(1, 1, 1)
-    b.BorderColor3, b.Font, b.TextSize = Color3.fromRGB(0, 85, 255), Enum.Font.Code, 14
+    b.AutoButtonColor, b.BorderSizePixel = false, 0
+    b.BackgroundColor3, b.TextColor3 = MAIN, TEXT
+    b.Font, b.TextSize = Enum.Font.GothamBold, textSize or 15
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+    local stroke = Instance.new("UIStroke", b)
+    stroke.ApplyStrokeMode, stroke.Color, stroke.Thickness = Enum.ApplyStrokeMode.Border, RED, 2
+    local grad = Instance.new("UIGradient", b)
+    grad.Rotation = 90
+    grad.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(170, 170, 170))
+
+    local info = TweenInfo.new(0.12, Enum.EasingStyle.Quad)
+    b.MouseEnter:Connect(function()
+        TweenService:Create(b, info, { BackgroundColor3 = RED_DARK }):Play()
+        TweenService:Create(stroke, info, { Thickness = 3 }):Play()
+    end)
+    b.MouseLeave:Connect(function()
+        TweenService:Create(b, info, { BackgroundColor3 = MAIN }):Play()
+        TweenService:Create(stroke, info, { Thickness = 2 }):Play()
+    end)
+    b.MouseButton1Down:Connect(function() TweenService:Create(b, info, { BackgroundColor3 = RED }):Play() end)
+    b.MouseButton1Up:Connect(function() TweenService:Create(b, info, { BackgroundColor3 = RED_DARK }):Play() end)
     b.Parent = gui
     return b
 end
 
-local fpsBtn = mkButton("FPS", Vector2.new(0, 0.5), UDim2.new(0, 8, 0.5, 0), UDim2.fromOffset(46, 46))
+local fpsBtn = mkButton("FPS", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), UDim2.fromOffset(60, 60), 18)
 fpsBtn.MouseButton1Click:Connect(function() Library:Toggle() end)
 
-local saveBtn = mkButton("Save Settings", Vector2.new(1, 1), UDim2.new(1, -8, 1, -44), UDim2.fromOffset(120, 30))
+local saveBtn = mkButton("Save Settings", Vector2.new(1, 1), UDim2.new(1, -12, 1, -58), UDim2.fromOffset(150, 38))
 saveBtn.MouseButton1Click:Connect(function()
     local ok = saveSettings()
+    statusLabel:SetText(ok and ("Saved at " .. os.date("%H:%M:%S")) or "Save failed (no writefile)")
     Library:Notify(ok and "Settings saved" or "Save failed (no writefile)", 3)
 end)
 
-local rejoinBtn = mkButton("Rejoin Roblox", Vector2.new(1, 1), UDim2.new(1, -8, 1, -8), UDim2.fromOffset(120, 30))
+local rejoinBtn = mkButton("Rejoin Roblox", Vector2.new(1, 1), UDim2.new(1, -12, 1, -12), UDim2.fromOffset(150, 38))
 rejoinBtn.MouseButton1Click:Connect(function()
     saveSettings()
     Library:Notify("Rejoining...", 3)
@@ -210,6 +310,7 @@ end)
 Library:OnUnload(function()
     Settings.NoTextures, Settings.GraySky, Settings.Stretch, Settings.NoGrass, Settings.FpsUnlock = false, false, false, false, false
     applyAll()
+    wmConn:Disconnect()
     gui:Destroy()
     getgenv().AdeleFPSLoaded = nil
 end)
