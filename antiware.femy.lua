@@ -272,7 +272,11 @@ local rageState = {
 
 local function rageTeammate(target)
     if not target then return false end
-    return LocalPlayer:GetAttribute("TeamID") == target:GetAttribute("TeamID")
+    -- only a teammate if a team marker actually exists and matches (nil == nil made everyone a teammate)
+    local mine, theirs = LocalPlayer:GetAttribute("TeamID"), target:GetAttribute("TeamID")
+    if mine ~= nil and theirs ~= nil then return mine == theirs end
+    if LocalPlayer.Team ~= nil and target.Team ~= nil then return LocalPlayer.Team == target.Team end
+    return false
 end
 local function rageValid(char)
     if not char or not char.Parent then return false end
