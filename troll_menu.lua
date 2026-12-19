@@ -410,22 +410,27 @@ local tpBusy, tpCancel = false, false
 
 -- Asks the server to stream map cells (without moving us) in a growing square spiral around the
 -- map origin until the target's character appears. Needs StreamingEnabled games to be reachable at all.
-local SEARCH = { Step = 900, MaxRing = 7, TimeLimit = 90 }
+local SEARCH = { MapHalf = 260000, TimeLimit = 900 } -- studs from our position; seconds
 local function streamSearch(p)
     local t0 = os.clock()
     local root = getRoot()
-    local y = root and root.Position.Y or 0
+    local origin = root and root.Position or Vector3.zero
+    -- cell size follows the server's streaming radius so each request covers new ground
+    local okR, radius = pcall(function() return Workspace.StreamingTargetRadius end)
+    local step = math.max(512, (okR and type(radius) == "number" and radius or 1024) * 1.4)
+    local maxRing = math.ceil(SEARCH.MapHalf / step)
+    notify(("Scan: cell %d studs, up to %d rings (%d cells worst case)"):format(step, maxRing, (2 * maxRing + 1) ^ 2))
     local cells = 0
-    for ring = 0, SEARCH.MaxRing do
+    for ring = 0, maxRing do
         for i = -ring, ring do
             for j = -ring, ring do
                 if math.max(math.abs(i), math.abs(j)) == ring then
                     if tpCancel or os.clock() - t0 > SEARCH.TimeLimit or p.Parent ~= Players then return nil end
-                    pcall(function() LP:RequestStreamAroundAsync(Vector3.new(i * SEARCH.Step, y, j * SEARCH.Step), 1) end)
+                    pcall(function() LP:RequestStreamAroundAsync(origin + Vector3.new(i * step, 0, j * step), 1) end)
                     cells += 1
                     local r = rootOf(charOf(p))
                     if r then return r end
-                    if cells % 12 == 0 then notify(("Searching map for %s... ring %d/%d"):format(p.Name, ring, SEARCH.MaxRing)) end
+                    if cells % 40 == 0 then notify(("Searching for %s: ring %d/%d, %d cells, %ds"):format(p.Name, ring, maxRing, cells, os.clock() - t0)) end
                 end
             end
         end
