@@ -438,6 +438,39 @@ local function streamSearch(p)
     return nil
 end
 
+-- Some games publish positions in player attributes or Vector3/CFrame values; use them if present.
+local function positionFromData(p)
+    local ok, pos = pcall(function()
+        for _, v in pairs(p:GetAttributes()) do
+            if typeof(v) == "Vector3" then return v end
+            if typeof(v) == "CFrame" then return v.Position end
+        end
+        for _, d in ipairs(p:GetDescendants()) do
+            if d:IsA("Vector3Value") then return d.Value end
+            if d:IsA("CFrameValue") then return d.Value.Position end
+        end
+        return nil
+    end)
+    return ok and pos or nil
+end
+
+local function dumpPlayerInfo(p)
+    local lines = {
+        ("PlaceId=%s StreamingEnabled=%s Radius=%s"):format(tostring(game.PlaceId), tostring(Workspace.StreamingEnabled), tostring(Workspace.StreamingTargetRadius)),
+        "Player=" .. p.Name .. " Character=" .. tostring(p.Character) .. " Team=" .. tostring(p.Team),
+    }
+    pcall(function()
+        for k, v in pairs(p:GetAttributes()) do table.insert(lines, ("attr %s = %s (%s)"):format(k, tostring(v), typeof(v))) end
+        for _, d in ipairs(p:GetDescendants()) do
+            local val = ""
+            pcall(function() val = tostring(d.Value) end)
+            table.insert(lines, ("%s [%s] %s"):format(d:GetFullName(), d.ClassName, val))
+        end
+    end)
+    local text = table.concat(lines, "\n")
+    if setclipboard then setclipboard(text) notify("Player info copied to clipboard") else print(text) notify("No clipboard: printed to console") end
+end
+
 local function teleportTo(p)
     local root = getRoot()
     if not root then notify("Your character isn't loaded") return end
@@ -451,6 +484,21 @@ local function teleportTo(p)
             while os.clock() - t0 < 3 and not tr and p.Parent == Players do
                 task.wait(0.2)
                 tr = rootOf(charOf(p))
+            end
+        end
+        if not tr then
+            local dpos = positionFromData(p)
+            if dpos then
+                notify(p.Name .. ": using position published by the game")
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.CFrame = CFrame.new(dpos + Vector3.new(0, 5, 0))
+                pcall(function() LP:RequestStreamAroundAsync(dpos, 2) end)
+                local t1 = os.clock()
+                while os.clock() - t1 < 4 and not tr and p.Parent == Players do
+                    task.wait(0.2)
+                    tr = rootOf(charOf(p))
+                end
+                if not tr then notify("Moved to the published position; target not loaded yet") return end
             end
         end
         if not tr then
@@ -471,6 +519,11 @@ local function teleportTo(p)
     notify("Teleported to " .. p.Name)
 end
 
+TpBox:AddButton("Copy player info", function()
+    local p = Options.TpTarget.Value and Players:FindFirstChild(Options.TpTarget.Value)
+    if not p then notify("Select a player first") return end
+    dumpPlayerInfo(p)
+end)
 TpBox:AddButton("Teleport", function()
     if tpBusy then tpCancel = true notify("Cancelling teleport search") return end
     tpCancel = false
