@@ -84,9 +84,18 @@ local function getHum()
     local c = LP.Character
     return c and c:FindFirstChildOfClass("Humanoid")
 end
+-- Humanoid.RootPart can be nil (R6, odd rigs, mid-spawn), so fall back to the usual parts by name.
+local function rootOf(char)
+    if not char then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    return char:FindFirstChild("HumanoidRootPart")
+        or (hum and hum.RootPart)
+        or char.PrimaryPart
+        or char:FindFirstChild("Torso")
+        or char:FindFirstChild("UpperTorso")
+end
 local function getRoot()
-    local hum = getHum()
-    return hum and hum.RootPart
+    return rootOf(LP.Character)
 end
 local function notify(text)
     pcall(function() Library:Notify(text, 3) end)
@@ -263,7 +272,7 @@ end
 local function flingOne(target)
     local th = target.Character and target.Character:FindFirstChildOfClass("Humanoid")
     local hum, root = getHum(), getRoot()
-    if not (th and th.RootPart and th.Health > 0 and hum and root and hum.Health > 0) then return false end
+    if not (th and rootOf(target.Character) and th.Health > 0 and hum and root and hum.Health > 0) then return false end
 
     local origCF = root.CFrame
     local prevPlatform = hum.PlatformStand
@@ -273,7 +282,7 @@ local function flingOne(target)
 
     local flung, flip, t0 = false, 1, os.clock()
     while not flingCancel and os.clock() - t0 < FLING.Duration do
-        local tr = th.RootPart
+        local tr = rootOf(target.Character)
         if not (tr and tr:IsDescendantOf(Workspace) and th.Health > 0 and root.Parent and hum.Health > 0) then break end
         if tr.AssemblyLinearVelocity.Magnitude > FLING.Thrown then flung = true break end
         flip = -flip
@@ -376,11 +385,11 @@ TpBox:AddDropdown("TpTarget", {
 TpBox:AddButton("Teleport", function()
     local name = Options.TpTarget.Value
     local p = name and Players:FindFirstChild(name)
-    local th = p and p.Character and p.Character:FindFirstChildOfClass("Humanoid")
-    local tr = th and th.RootPart
+    local tr = p and rootOf(p.Character)
     local root = getRoot()
     if not p then notify("Select a player first") return end
-    if not (tr and root) then notify("Target or your character not loaded") return end
+    if not root then notify("Your character isn't loaded") return end
+    if not tr then notify(p.Name .. " has no character loaded here (dead, respawning or too far away)") return end
     root.AssemblyLinearVelocity = Vector3.zero
     root.AssemblyAngularVelocity = Vector3.zero
     root.CFrame = tr.CFrame * CFrame.new(0, 0, 3) -- 3 studs behind the target
