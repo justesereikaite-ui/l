@@ -12,8 +12,8 @@ local Teleport    = game:GetService("TeleportService")
 local CoreGui     = game:GetService("CoreGui")
 local LP          = Players.LocalPlayer
 
-if getgenv().AdeleFPSLoaded then return end
-getgenv().AdeleFPSLoaded = true
+-- a previous copy is still running: unload it instead of silently exiting
+if type(getgenv().AdeleFPSUnload) == "function" then pcall(getgenv().AdeleFPSUnload) end
 
 local queueTp = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
 local hiddenSet = sethiddenproperty or set_hidden_property
@@ -149,7 +149,28 @@ local function rejoin()
 end
 
 ---------------------------------------------------------------- UI
-local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/Library.lua"))()
+-- Linoria only reacts to MouseButton1, so taps on mobile do nothing.
+-- Patch its source so Touch counts as a click and a held finger counts as a held mouse button.
+local UIS = game:GetService("UserInputService")
+local touchCount = 0
+getgenv().AdeleTouchHeld = false
+local touchConns = {
+    UIS.TouchStarted:Connect(function() touchCount += 1; getgenv().AdeleTouchHeld = true end),
+    UIS.TouchEnded:Connect(function()
+        touchCount = math.max(touchCount - 1, 0)
+        getgenv().AdeleTouchHeld = touchCount > 0
+    end),
+}
+
+local libSrc = game:HttpGet("https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/Library.lua")
+local n1, n2, n3
+libSrc, n1 = libSrc:gsub("Input%.UserInputType == Enum%.UserInputType%.MouseButton1",
+    "(Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch)")
+libSrc, n2 = libSrc:gsub("Input%.UserInputType ~= Enum%.UserInputType%.MouseButton1",
+    "(Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch)")
+libSrc, n3 = libSrc:gsub("InputService:IsMouseButtonPressed%(Enum%.UserInputType%.MouseButton1%)",
+    "(InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or getgenv().AdeleTouchHeld)")
+local Library = loadstring(libSrc)()
 local Options, Toggles = getgenv().Options, getgenv().Toggles
 
 -- red theme
@@ -244,14 +265,18 @@ ColorBox:AddLabel("Accent color"):AddColorPicker("AccentPick", { Default = RED, 
 
 -- live FPS watermark
 Library:SetWatermarkVisibility(true)
+Library:SetWatermark("FPS Menu  |  -- fps")
+local fpsLabel
 local frames, last = 0, os.clock()
 local wmConn = RunService.RenderStepped:Connect(function()
     frames += 1
     local now = os.clock()
     if now - last >= 0.5 then
-        Library:SetWatermark(("FPS Menu  |  %d fps  |  %d ms"):format(
-            math.floor(frames / (now - last) + 0.5),
-            math.floor(LP:GetNetworkPing() * 1000 + 0.5)))
+        local fps = math.floor(frames / (now - last) + 0.5)
+        local okPing, ping = pcall(function() return LP:GetNetworkPing() * 1000 end)
+        ping = okPing and math.floor(ping + 0.5) or 0
+        Library:SetWatermark(("FPS Menu  |  %d fps  |  %d ms"):format(fps, ping))
+        if fpsLabel then fpsLabel.Text = fps .. " FPS" end
         frames, last = 0, now
     end
 end)
@@ -293,6 +318,17 @@ end
 local fpsBtn = mkButton("FPS", Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0), UDim2.fromOffset(60, 60), 18)
 fpsBtn.MouseButton1Click:Connect(function() Library:Toggle() end)
 
+-- always-visible FPS counter (independent of Linoria), top center
+fpsLabel = Instance.new("TextLabel")
+fpsLabel.AnchorPoint, fpsLabel.Position, fpsLabel.Size = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 6), UDim2.fromOffset(110, 26)
+fpsLabel.BackgroundColor3, fpsLabel.BackgroundTransparency = BG, 0.15
+fpsLabel.TextColor3, fpsLabel.Font, fpsLabel.TextSize = RED, Enum.Font.GothamBold, 16
+fpsLabel.Text = "-- FPS"
+Instance.new("UICorner", fpsLabel).CornerRadius = UDim.new(0, 6)
+local fpsStroke = Instance.new("UIStroke", fpsLabel)
+fpsStroke.Color, fpsStroke.Thickness = RED, 1.5
+fpsLabel.Parent = gui
+
 local saveBtn = mkButton("Save Settings", Vector2.new(1, 1), UDim2.new(1, -12, 1, -58), UDim2.fromOffset(150, 38))
 saveBtn.MouseButton1Click:Connect(function()
     local ok = saveSettings()
@@ -311,8 +347,19 @@ Library:OnUnload(function()
     Settings.NoTextures, Settings.GraySky, Settings.Stretch, Settings.NoGrass, Settings.FpsUnlock = false, false, false, false, false
     applyAll()
     wmConn:Disconnect()
+    for _, c in ipairs(touchConns) do c:Disconnect() end
     gui:Destroy()
-    getgenv().AdeleFPSLoaded = nil
+    getgenv().AdeleFPSUnload = nil
 end)
+getgenv().AdeleFPSUnload = function() Library:Unload() end
+
+-- tell the user which features their executor can't run
+local missing = {}
+if not setfpscap then table.insert(missing, "setfpscap (FPS Unlocker)") end
+if not hiddenSet then table.insert(missing, "sethiddenproperty (Grass Remover)") end
+if not writefile then table.insert(missing, "writefile (Save Settings)") end
+if not queueTp then table.insert(missing, "queue_on_teleport (auto-run on rejoin)") end
+if #missing > 0 then Library:Notify("Executor is missing: " .. table.concat(missing, ", "), 10) end
+if n1 + n2 + n3 == 0 then Library:Notify("Touch patch did not apply (Linoria changed)", 10) end
 
 applyAll()
