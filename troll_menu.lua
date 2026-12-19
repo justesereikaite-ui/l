@@ -93,6 +93,15 @@ local function rootOf(char)
         or char.PrimaryPart
         or char:FindFirstChild("Torso")
         or char:FindFirstChild("UpperTorso")
+        or char:FindFirstChildWhichIsA("BasePart", true)
+end
+
+-- Some games keep avatars outside Player.Character; fall back to a model named after the player.
+local function charOf(pl)
+    if pl.Character then return pl.Character end
+    local m = Workspace:FindFirstChild(pl.Name) or Workspace:FindFirstChild(pl.Name, true)
+    if m and m:IsA("Model") then return m end
+    return nil
 end
 local function getRoot()
     return rootOf(LP.Character)
@@ -390,7 +399,7 @@ local function trackPlayers()
     lastSeenAt = os.clock()
     for _, pl in ipairs(Players:GetPlayers()) do
         if pl ~= LP then
-            local r = rootOf(pl.Character)
+            local r = rootOf(charOf(pl))
             if r then lastSeen[pl.UserId] = r.Position end
         end
     end
@@ -401,11 +410,13 @@ local tpBusy = false
 local function teleportTo(p)
     local root = getRoot()
     if not root then notify("Your character isn't loaded") return end
-    local tr = rootOf(p.Character)
+    local tr = rootOf(charOf(p))
     if not tr then
         local pos = lastSeen[p.UserId]
         if not pos then
-            notify(p.Name .. " was never in range since you ran the script - get near them once, then retry")
+            notify(("No position for %s | StreamingEnabled=%s | Player.Character=%s | model in Workspace=%s"):format(
+                p.Name, tostring(Workspace.StreamingEnabled), tostring(p.Character),
+                tostring(Workspace:FindFirstChild(p.Name, true))))
             return
         end
         notify(p.Name .. " is out of range: going to last seen spot and waiting for them to load")
@@ -415,7 +426,7 @@ local function teleportTo(p)
         local t0 = os.clock()
         while os.clock() - t0 < 6 and not tr and p.Parent == Players do
             task.wait(0.2)
-            tr = rootOf(p.Character)
+            tr = rootOf(charOf(p))
         end
         if not tr then
             notify(p.Name .. " still not loaded (dead/respawning, or they moved far from the last seen spot)")
