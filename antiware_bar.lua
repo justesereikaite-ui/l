@@ -315,7 +315,12 @@ end)
 
 -- auto optimize on execute (no buttons)
 task.spawn(function()
-	if setfpscap then pcall(setfpscap, 999) end
+	local capFn = setfpscap or (getgenv and getgenv().setfpscap) or (syn and syn.set_fps_cap)
+	if capFn then pcall(capFn, 0) pcall(capFn, 999) end
+	if setfflag then
+		pcall(setfflag, "TaskSchedulerTargetFps", "999")
+		pcall(setfflag, "DFIntTaskSchedulerTargetFps", "999")
+	end
 	pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
 	local Lighting = game:GetService("Lighting")
 	pcall(function()
