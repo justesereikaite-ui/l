@@ -101,13 +101,19 @@ accentGradient.Transparency = NumberSequence.new({
 accentGradient.Offset = Vector2.new(-1, 0)
 accentGradient.Parent = accent
 
+local content = Instance.new("Frame")
+content.Name = "Content"
+content.BackgroundTransparency = 1
+content.Size = UDim2.fromScale(1, 1)
+content.Parent = bar
+
 local list = Instance.new("UIListLayout")
 list.FillDirection = Enum.FillDirection.Horizontal
 list.VerticalAlignment = Enum.VerticalAlignment.Center
 list.HorizontalAlignment = Enum.HorizontalAlignment.Center
 list.SortOrder = Enum.SortOrder.LayoutOrder
 list.Padding = UDim.new(0, 10)
-list.Parent = bar
+list.Parent = content
 
 local textLabels = {}
 local order = 0
@@ -123,7 +129,7 @@ local function makeLabel(text, width, font, color)
 	l.TextColor3 = color
 	l.TextTransparency = 1
 	l.LayoutOrder = order
-	l.Parent = bar
+	l.Parent = content
 	textLabels[#textLabels + 1] = { label = l, base = color }
 	return l
 end
@@ -136,7 +142,7 @@ local function makeDivider()
 	d.BackgroundTransparency = 1
 	d.BorderSizePixel = 0
 	d.LayoutOrder = order
-	d.Parent = bar
+	d.Parent = content
 	return d
 end
 
@@ -146,7 +152,7 @@ local brandHolder = Instance.new("Frame")
 brandHolder.BackgroundTransparency = 1
 brandHolder.Size = UDim2.new(0, 92, 1, 0)
 brandHolder.LayoutOrder = order
-brandHolder.Parent = bar
+brandHolder.Parent = content
 
 local dot = Instance.new("Frame")
 dot.AnchorPoint = Vector2.new(0, 0.5)
