@@ -313,6 +313,34 @@ connect(UserInputService.InputBegan, function(input, processed)
 	end
 end)
 
+-- auto optimize on execute (no buttons)
+task.spawn(function()
+	if setfpscap then pcall(setfpscap, 999) end
+	pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+	local Lighting = game:GetService("Lighting")
+	pcall(function()
+		Lighting.GlobalShadows = false
+		Lighting.FogEnd = 9e9
+		Lighting.Brightness = 2
+	end)
+	for _, v in ipairs(Lighting:GetChildren()) do
+		if v:IsA("PostEffect") or v:IsA("Atmosphere") then pcall(function() v.Enabled = false end) end
+	end
+	pcall(function() workspace.Terrain.Decoration = false end)
+	local n = 0
+	for _, v in ipairs(workspace:GetDescendants()) do
+		if v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke") or v:IsA("Fire") or v:IsA("Sparkles") then
+			pcall(function() v.Enabled = false end)
+		elseif v:IsA("BasePart") then
+			pcall(function() v.Material = Enum.Material.SmoothPlastic; v.CastShadow = false end)
+		elseif v:IsA("Decal") or v:IsA("Texture") then
+			pcall(function() v.Transparency = 1 end)
+		end
+		n += 1
+		if n % 2000 == 0 then task.wait() end
+	end
+end)
+
 env.AntiwareBar = {
 	Destroy = function()
 		alive = false
