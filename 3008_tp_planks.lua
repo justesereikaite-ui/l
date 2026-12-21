@@ -1,8 +1,8 @@
 -- 3008 | small draggable "TP Planks" button
 -- Pulls every Part/Model whose name contains PLANK_PATTERN to the player over DURATION seconds.
--- PLANK_PATTERN is an assumption (not measured on the live game): check the real name in Dex and change it if needed.
+-- PLANK_PATTERNS is an assumption (not measured on the live game): check the real name in Dex and edit the list if needed.
 
-local PLANK_PATTERN = "plank"   -- case-insensitive substring of the object's Name
+local PLANK_PATTERNS = { "plank", "pallet" }  -- case-insensitive substrings of the object's Name (the item in the screenshot is a wooden pallet; real name unconfirmed)
 local DURATION      = 3         -- seconds the pull runs
 local DIST_FRONT    = 7         -- studs in front of you where planks land
 
@@ -37,7 +37,34 @@ btn.Parent = gui
 Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
 
 local function isPlankName(inst)
-    return string.find(string.lower(inst.Name), PLANK_PATTERN, 1, true) ~= nil
+    local n = string.lower(inst.Name)
+    for _, pat in ipairs(PLANK_PATTERNS) do
+        if string.find(n, pat, 1, true) then return true end
+    end
+    return false
+end
+
+-- diagnostic when nothing matches: distinct names of the objects closest to you, so the real plank name can be read
+local function printNearbyNames(root)
+    local best = {}
+    for _, inst in ipairs(workspace:GetDescendants()) do
+        if inst:IsA("MeshPart") or inst:IsA("Model") or inst:IsA("UnionOperation") then
+            local ok3, pos = pcall(function()
+                return inst:IsA("Model") and inst:GetPivot().Position or inst.Position
+            end)
+            if ok3 then
+                local d = (pos - root.Position).Magnitude
+                if not best[inst.Name] or d < best[inst.Name] then best[inst.Name] = d end
+            end
+        end
+    end
+    local list = {}
+    for name, d in pairs(best) do list[#list + 1] = { name, d } end
+    table.sort(list, function(a, b) return a[2] < b[2] end)
+    print("[TP Planks] 0 matches. Nearest distinct object names:")
+    for i = 1, math.min(60, #list) do
+        print(("  %s  (%d studs)"):format(list[i][1], math.floor(list[i][2])))
+    end
 end
 
 local function collectPlanks()
@@ -77,13 +104,14 @@ local function pullPlanks()
     local planks = collectPlanks()
     if #planks == 0 then
         btn.Text = "0 found"
+        printNearbyNames(root)
         task.wait(1.2)
         btn.Text = "TP Planks"
         return
     end
 
     -- locator: every plank's full path and its distance from you, printed to the console (F9 / executor output)
-    print(("[TP Planks] %d match(es) for '%s':"):format(#planks, PLANK_PATTERN))
+    print(("[TP Planks] %d match(es) for '%s':"):format(#planks, table.concat(PLANK_PATTERNS, ", ")))
     for _, inst in ipairs(planks) do
         local ok2, pos = pcall(function()
             return inst:IsA("Model") and inst:GetPivot().Position or inst.Position
