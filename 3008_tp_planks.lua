@@ -82,6 +82,16 @@ local function pullPlanks()
         return
     end
 
+    -- locator: every plank's full path and its distance from you, printed to the console (F9 / executor output)
+    print(("[TP Planks] %d match(es) for '%s':"):format(#planks, PLANK_PATTERN))
+    for _, inst in ipairs(planks) do
+        local ok2, pos = pcall(function()
+            return inst:IsA("Model") and inst:GetPivot().Position or inst.Position
+        end)
+        local studs = ok2 and math.floor((pos - root.Position).Magnitude) or -1
+        print(("  %s  (%d studs)"):format(inst:GetFullName(), studs))
+    end
+
     busy = true
     btn.Text = "..." .. #planks
     local t0 = os.clock()
