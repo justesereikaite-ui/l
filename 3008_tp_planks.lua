@@ -67,6 +67,33 @@ local function printNearbyNames(root)
     end
 end
 
+local function hasUnanchoredPart(inst)
+    if inst:IsA("BasePart") then return not inst.Anchored end
+    for _, d in ipairs(inst:GetDescendants()) do
+        if d:IsA("BasePart") and not d.Anchored then return true end
+    end
+    return false
+end
+
+-- ask the engine to let this client simulate (own) parts at any distance; without ownership the move is client-only
+local function claimSimulation()
+    pcall(function() sethiddenproperty(lp, "SimulationRadius", math.huge) end)
+    pcall(function() lp.MaximumSimulationRadius = math.huge end)
+end
+
+local function ownedCount(planks)
+    if not isnetworkowner then return nil end
+    local n = 0
+    for _, inst in ipairs(planks) do
+        local part = inst:IsA("BasePart") and inst or inst:FindFirstChildWhichIsA("BasePart", true)
+        if part and not part.Anchored then
+            local okk, owned = pcall(isnetworkowner, part)
+            if okk and owned then n = n + 1 end
+        end
+    end
+    return n
+end
+
 local function collectPlanks()
     local matched, set = {}, {}
     for _, inst in ipairs(workspace:GetDescendants()) do
@@ -91,7 +118,12 @@ local function collectPlanks()
         end
         if not nested then result[#result + 1] = inst end
     end
-    return result
+    -- anchored objects can never be network-owned, so moving them only changes your own screen; drop them
+    local movable, anchoredSkipped = {}, 0
+    for _, inst in ipairs(result) do
+        if hasUnanchoredPart(inst) then movable[#movable + 1] = inst else anchoredSkipped = anchoredSkipped + 1 end
+    end
+    return movable, anchoredSkipped
 end
 
 local busy = false
@@ -101,9 +133,10 @@ local function pullPlanks()
     local root = char and char:FindFirstChild("HumanoidRootPart")
     if not root then btn.Text = "no char" task.wait(1) btn.Text = "TP Planks" return end
 
-    local planks = collectPlanks()
+    local planks, anchoredSkipped = collectPlanks()
     if #planks == 0 then
-        btn.Text = "0 found"
+        btn.Text = (anchoredSkipped > 0) and "all anchored" or "0 found"
+        if anchoredSkipped > 0 then print(("[TP Planks] %d match(es), all anchored: client cannot move them for real"):format(anchoredSkipped)) end
         printNearbyNames(root)
         task.wait(1.2)
         btn.Text = "TP Planks"
@@ -111,7 +144,7 @@ local function pullPlanks()
     end
 
     -- locator: every plank's full path and its distance from you, printed to the console (F9 / executor output)
-    print(("[TP Planks] %d match(es) for '%s':"):format(#planks, table.concat(PLANK_PATTERNS, ", ")))
+    print(("[TP Planks] %d movable match(es) for '%s' (%d anchored skipped):"):format(#planks, table.concat(PLANK_PATTERNS, ", "), anchoredSkipped))
     for _, inst in ipairs(planks) do
         local ok2, pos = pcall(function()
             return inst:IsA("Model") and inst:GetPivot().Position or inst.Position
@@ -121,16 +154,20 @@ local function pullPlanks()
     end
 
     busy = true
+    claimSimulation()
     btn.Text = "..." .. #planks
     local t0 = os.clock()
     local conn
     conn = RunService.Heartbeat:Connect(function()
         if os.clock() - t0 >= DURATION or not root.Parent then
             conn:Disconnect()
+            local n = ownedCount(planks)
+            print(("[TP Planks] done. network-owned: %s / %d"):format(n and tostring(n) or "unknown (no isnetworkowner)", #planks))
             busy = false
             btn.Text = "TP Planks"
             return
         end
+        claimSimulation()
         local base = root.CFrame * CFrame.new(0, 0, -DIST_FRONT)
         for i, inst in ipairs(planks) do
             if inst.Parent then
