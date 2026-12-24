@@ -1,7 +1,9 @@
 -- ===== antiware AC bypass (runs first) =====
 do
 local LocalPlayer = LocalPlayer or (game:GetService("Players") and game:GetService("Players").LocalPlayer)
-local _stbl; _stbl = hookfunction(getrenv().setmetatable, newcclosure(function(tbl, mt)
+local _stbl
+pcall(function()
+_stbl = hookfunction(getrenv().setmetatable, newcclosure(function(tbl, mt)
     if mt and typeof(mt) == "table" and rawget(mt, "__mode") == "kv" then
         local tr = debug.traceback()
         if tr:find("MiscellaneousController") then
@@ -10,6 +12,7 @@ local _stbl; _stbl = hookfunction(getrenv().setmetatable, newcclosure(function(t
     end
     return _stbl(tbl, mt)
 end))
+end)
 
 coroutine.wrap(function()
     pcall(function()
