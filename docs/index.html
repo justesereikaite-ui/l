@@ -4,17 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#0b140f">
-<title>antiware panel</title>
+<title>antiware generator</title>
 <style>
   :root { --bg:#0b140f; --panel:rgba(20,38,28,.72); --line:rgba(70,225,125,.35); --green:#46e17d; --txt:#d6ffe6; --mut:#7fb79a; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body { margin:0; background:radial-gradient(130% 100% at 50% 0%, #11271b 0%, var(--bg) 60%); color:var(--txt);
-         font:15px/1.45 -apple-system,Segoe UI,Roboto,sans-serif; padding:18px; min-height:100vh; }
+  body { margin:0; background:radial-gradient(130% 100% at 50% 0%, #11271b 0%, var(--bg) 60%); color:var(--txt); font:15px/1.45 -apple-system,Segoe UI,Roboto,sans-serif; padding:18px; min-height:100vh; }
   h1 { font-size:20px; margin:2px 0 14px; letter-spacing:.5px; }
   .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; backdrop-filter:blur(6px); }
   .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--green); margin:0 0 10px; }
   label { display:block; font-size:12px; color:var(--mut); margin:8px 0 4px; }
-  input { width:100%; background:rgba(0,0,0,.35); border:1px solid var(--line); border-radius:7px; color:var(--txt); padding:11px; font:13px ui-monospace,Menlo,Consolas,monospace; }
+  input { width:100%; background:rgba(0,0,0,.35); border:1px solid var(--line); border-radius:7px; color:var(--txt); padding:12px; font:13px ui-monospace,Menlo,Consolas,monospace; }
   button { background:linear-gradient(180deg, rgba(70,225,125,.22), rgba(70,225,125,.10)); border:1px solid var(--green); color:var(--txt); border-radius:8px; padding:11px 14px; font-size:14px; font-weight:600; cursor:pointer; }
   button:active { transform:translateY(1px); } button:disabled{opacity:.5}
   button.ghost { background:rgba(255,255,255,.05); border-color:var(--line); color:var(--mut); font-weight:500; }
@@ -23,36 +22,40 @@
   .out { background:rgba(0,0,0,.5); border:1px dashed var(--line); border-radius:8px; padding:12px; margin-top:12px; font:13px ui-monospace,monospace; word-break:break-all; white-space:pre-wrap; color:var(--green); }
   .status { font-size:13px; margin-top:10px; min-height:18px; } .ok{color:var(--green)} .bad{color:#ff6a6a} .mut{color:var(--mut)}
   .hide { display:none; } .small{font-size:11px;color:var(--mut);margin-top:8px}
-  .badge{display:inline-block;font-size:11px;padding:3px 9px;border:1px solid var(--line);border-radius:20px;color:var(--green)}
   .dur.sel{border-color:var(--green);color:var(--txt)}
+  .link{color:var(--mut);font-size:12px;text-decoration:underline;cursor:pointer;margin-top:12px;display:inline-block}
 </style>
 </head>
 <body>
-  <h1>antiware panel</h1>
+  <h1>antiware generator</h1>
 
-  <div class="card hide" id="cfg">
-    <h2>one-time connect</h2>
-    <label>Supabase Project URL</label>
-    <input id="surl" placeholder="https://xxxxx.supabase.co" autocomplete="off" spellcheck="false">
-    <label>Supabase anon public key</label>
-    <input id="sanon" placeholder="eyJhbGci..." autocomplete="off" spellcheck="false">
-    <button class="ghost" id="savecfg" style="margin-top:10px;width:100%">connect</button>
-    <div class="small">these two are public project values (safe here). your master key & github token live only on the server, never here.</div>
+  <!-- unlock screen -->
+  <div class="card hide" id="lock">
+    <h2>enter password</h2>
+    <input id="pw" type="password" autocomplete="off" placeholder="password" onkeydown="if(event.key==='Enter')document.getElementById('unlock').click()">
+    <button id="unlock" style="margin-top:10px;width:100%">unlock</button>
+    <div class="status" id="lstatus"></div>
   </div>
 
-  <div class="card hide" id="auth">
-    <h2>login</h2>
-    <label>email</label><input id="email" type="email" autocomplete="username" placeholder="you@email.com">
-    <label>password</label><input id="pass" type="password" autocomplete="current-password" placeholder="password">
-    <div class="row" style="margin-top:10px"><button id="login">log in</button><button class="ghost" id="signup">sign up</button></div>
-    <div class="status" id="astatus"></div>
-    <div class="small">first person to sign up = owner. second = co-owner. after that, sign-ups are denied.</div>
+  <!-- first-time setup -->
+  <div class="card hide" id="setup">
+    <h2>first time setup</h2>
+    <label>choose a HARD password (this unlocks the site)</label>
+    <input id="s_pw" type="password" autocomplete="off" placeholder="long, hard to guess">
+    <label>master.key (64 hex)</label>
+    <input id="s_master" type="password" autocomplete="off" placeholder="paste master.key">
+    <label>github token (repo l · Contents: Read and write)</label>
+    <input id="s_token" type="password" autocomplete="off" placeholder="github_pat_...">
+    <button id="s_save" style="margin-top:12px;width:100%">save & lock</button>
+    <div class="status" id="sstatus"></div>
+    <div class="small">your master + token are encrypted with your password and stored only on this device. the password alone opens the site after this.</div>
   </div>
 
+  <!-- generator -->
   <div class="card hide" id="gen">
     <div class="row" style="justify-content:space-between;align-items:center">
-      <span class="badge" id="role">—</span>
-      <button class="ghost" id="logout" style="flex:0;padding:7px 12px">log out</button>
+      <h2 style="margin:0">generate</h2>
+      <button class="ghost" id="lockbtn" style="flex:0;padding:7px 12px">lock</button>
     </div>
     <label style="margin-top:12px">duration</label>
     <div class="row" id="durrow">
@@ -67,58 +70,85 @@
       <div class="out" id="load"></div>
       <button class="ghost" id="copy" style="margin-top:10px;width:100%">copy for buyer</button>
     </div>
+    <span class="link" id="reset">reset this device</span>
   </div>
 
-<script type="module">
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-const $ = id => document.getElementById(id);
-const LOADER_URL = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/modest-davinci-txc2kq/loader.lua";
-let surl = localStorage.getItem('aw_surl')||'', sanon = localStorage.getItem('aw_sanon')||'', supa=null;
+<script>
+const $=id=>document.getElementById(id);
+const REPO="justesereikaite-ui/l", BRANCH="claude/modest-davinci-txc2kq";
+const LOADER_URL="https://raw.githubusercontent.com/"+REPO+"/"+BRANCH+"/loader.lua";
+const API="https://api.github.com/repos/"+REPO+"/contents/keys.json";
 
-function show(which){ for(const id of ['cfg','auth','gen']) $(id).classList.toggle('hide', id!==which); }
-function setA(m,c){ $('astatus').className='status '+(c||'mut'); $('astatus').textContent=m; }
-function setG(m,c){ $('gstatus').className='status '+(c||'mut'); $('gstatus').textContent=m; }
+/* chacha20 (verified) */
+function rotl(x,n){return ((x<<n)|(x>>>(32-n)))>>>0;}
+function qr(s,a,b,c,d){s[a]=(s[a]+s[b])>>>0;s[d]=rotl(s[d]^s[a],16);s[c]=(s[c]+s[d])>>>0;s[b]=rotl(s[b]^s[c],12);s[a]=(s[a]+s[b])>>>0;s[d]=rotl(s[d]^s[a],8);s[c]=(s[c]+s[d])>>>0;s[b]=rotl(s[b]^s[c],7);}
+function block(k32,n12,ctr){const c=[0x61707865,0x3320646e,0x79622d32,0x6b206574],k=[],n=[];for(let i=0;i<8;i++)k[i]=(k32[i*4]|(k32[i*4+1]<<8)|(k32[i*4+2]<<16)|(k32[i*4+3]<<24))>>>0;for(let i=0;i<3;i++)n[i]=(n12[i*4]|(n12[i*4+1]<<8)|(n12[i*4+2]<<16)|(n12[i*4+3]<<24))>>>0;const st=[c[0],c[1],c[2],c[3],k[0],k[1],k[2],k[3],k[4],k[5],k[6],k[7],ctr>>>0,n[0],n[1],n[2]],s=st.slice();for(let i=0;i<10;i++){qr(s,0,4,8,12);qr(s,1,5,9,13);qr(s,2,6,10,14);qr(s,3,7,11,15);qr(s,0,5,10,15);qr(s,1,6,11,12);qr(s,2,7,8,13);qr(s,3,4,9,14);}const o=new Uint8Array(64);for(let i=0;i<16;i++){const w=(s[i]+st[i])>>>0;o[i*4]=w&255;o[i*4+1]=(w>>>8)&255;o[i*4+2]=(w>>>16)&255;o[i*4+3]=(w>>>24)&255;}return o;}
+function cenc(k32,n12,data){const o=new Uint8Array(data.length);for(let i=0;i<data.length;i+=64){const ks=block(k32,n12,1+(i/64));for(let j=0;j<64&&i+j<data.length;j++)o[i+j]=data[i+j]^ks[j];}return o;}
+function hx(h){const a=new Uint8Array(h.length/2);for(let i=0;i<a.length;i++)a[i]=parseInt(h.substr(i*2,2),16);return a;}
+function b64u8(u8){let s='';for(const x of u8)s+=String.fromCharCode(x);return btoa(s);}
+function u8b64(s){const bin=atob(s),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return a;}
+function wrap(masterHex,Khex){const nc=new Uint8Array(12);crypto.getRandomValues(nc);const pre="antiware"+masterHex,pt=[];for(let i=0;i<pre.length;i++)pt.push(pre.charCodeAt(i));while(pt.length%64)pt.push(0x20);const ct=cenc(hx(Khex),nc,new Uint8Array(pt));const f=new Uint8Array(12+ct.length);f.set(nc,0);f.set(ct,12);return b64u8(f);}
+/* sha256 (verified) */
+function rotr(n,x){return ((x>>>n)|(x<<(32-n)))>>>0;}
+const SHK=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+function sha256hex(ascii){let H=[0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];const bytes=[];for(let i=0;i<ascii.length;i++)bytes.push(ascii.charCodeAt(i)&0xff);const l=bytes.length;bytes.push(0x80);while(bytes.length%64!==56)bytes.push(0);const bl=l*8;for(let i=7;i>=0;i--)bytes.push(Math.floor(bl/2**(8*i))%256);for(let off=0;off<bytes.length;off+=64){const w=new Array(64);for(let i=0;i<16;i++)w[i]=((bytes[off+i*4]<<24)|(bytes[off+i*4+1]<<16)|(bytes[off+i*4+2]<<8)|bytes[off+i*4+3])>>>0;for(let i=16;i<64;i++){const s0=(rotr(7,w[i-15])^rotr(18,w[i-15])^(w[i-15]>>>3))>>>0;const s1=(rotr(17,w[i-2])^rotr(19,w[i-2])^(w[i-2]>>>10))>>>0;w[i]=(w[i-16]+s0+w[i-7]+s1)>>>0;}let a=H[0],b=H[1],c=H[2],d=H[3],e=H[4],f=H[5],g=H[6],h=H[7];for(let i=0;i<64;i++){const S1=(rotr(6,e)^rotr(11,e)^rotr(25,e))>>>0;const ch=((e&f)^((~e)&g))>>>0;const t1=(h+S1+ch+SHK[i]+w[i])>>>0;const S0=(rotr(2,a)^rotr(13,a)^rotr(22,a))>>>0;const mj=((a&b)^(a&c)^(b&c))>>>0;const t2=(S0+mj)>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;}H=[(H[0]+a)>>>0,(H[1]+b)>>>0,(H[2]+c)>>>0,(H[3]+d)>>>0,(H[4]+e)>>>0,(H[5]+f)>>>0,(H[6]+g)>>>0,(H[7]+h)>>>0];}return H.map(x=>('00000000'+(x>>>0).toString(16)).slice(-8)).join('');}
+const ALPHA="23456789abcdefghjkmnpqrstuvwxyz";
+function shortkey(n=8){let s='';const r=new Uint8Array(n);crypto.getRandomValues(r);for(let i=0;i<n;i++)s+=ALPHA[r[i]%ALPHA.length];return s;}
 
-$('savecfg').onclick=()=>{ const u=$('surl').value.trim(), a=$('sanon').value.trim(); if(!/^https:\/\/.+\.supabase\.co/.test(u)){alert('paste your Project URL (https://...supabase.co)');return;} if(a.length<20){alert('paste the anon public key');return;} surl=u;sanon=a; localStorage.setItem('aw_surl',u);localStorage.setItem('aw_sanon',a); boot(); };
+/* vault: encrypt {m,t} under the password; password alone unlocks */
+function sealVault(pw,obj){const key=hx(sha256hex(pw));const nc=new Uint8Array(12);crypto.getRandomValues(nc);let pre="antiware"+JSON.stringify(obj);const pt=[];for(let i=0;i<pre.length;i++)pt.push(pre.charCodeAt(i)&0xff);while(pt.length%64)pt.push(0x20);const ct=cenc(key,nc,new Uint8Array(pt));const f=new Uint8Array(12+ct.length);f.set(nc,0);f.set(ct,12);return b64u8(f);}
+function openVault(pw,blob){try{const key=hx(sha256hex(pw));const raw=u8b64(blob);const pt=cenc(key,raw.slice(0,12),raw.slice(12));let s='';for(const x of pt)s+=String.fromCharCode(x);if(s.slice(0,8)!=='antiware')return null;return JSON.parse(s.slice(8).replace(/[ \u0000]+$/,''));}catch(e){return null;}}
 
-let selDays=7;
-function paintDur(){ document.querySelectorAll('.dur').forEach(b=>b.classList.toggle('sel', +b.dataset.days===selDays)); }
-document.querySelectorAll('.dur').forEach(b=>b.onclick=()=>{selDays=+b.dataset.days;paintDur();}); paintDur();
+let VAULT=null, selDays=7;
+function show(w){for(const id of ['lock','setup','gen'])$(id).classList.toggle('hide',id!==w);}
+function paintDur(){document.querySelectorAll('.dur').forEach(b=>b.classList.toggle('sel',+b.dataset.days===selDays));}
+document.querySelectorAll('.dur').forEach(b=>b.onclick=()=>{selDays=+b.dataset.days;paintDur();});paintDur();
 
-async function gateByRole(){
-  const { data:{ user } } = await supa.auth.getUser();
-  if(!user){ show('auth'); return; }
-  const { data:prof } = await supa.from('profiles').select('role').eq('id', user.id).single();
-  const role = prof && prof.role;
-  if(role==='owner'||role==='coowner'){ $('role').textContent=role; show('gen'); }
-  else { show('auth'); setA('this account is not allowed (denied). only owner & co-owner can generate.','bad'); await supa.auth.signOut(); }
-}
-
-$('login').onclick=async()=>{ setA('logging in...'); const {error}=await supa.auth.signInWithPassword({email:$('email').value.trim(),password:$('pass').value}); if(error)return setA(error.message,'bad'); gateByRole(); };
-$('signup').onclick=async()=>{ setA('creating account...'); const {error}=await supa.auth.signUp({email:$('email').value.trim(),password:$('pass').value}); if(error)return setA(error.message,'bad'); setA('account made — now tap log in','ok'); };
-$('logout').onclick=async()=>{ await supa.auth.signOut(); show('auth'); setA('',''); };
+$('s_save').onclick=()=>{
+  const pw=$('s_pw').value, m=$('s_master').value.trim(), t=$('s_token').value.trim();
+  if(pw.length<6){$('sstatus').className='status bad';$('sstatus').textContent='pick a longer password';return;}
+  if(!/^[0-9a-fA-F]{64}$/.test(m)){$('sstatus').className='status bad';$('sstatus').textContent='master must be 64 hex';return;}
+  if(t.length<10){$('sstatus').className='status bad';$('sstatus').textContent='paste the github token';return;}
+  localStorage.setItem('aw_vault', sealVault(pw,{m,t}));
+  $('s_pw').value=$('s_master').value=$('s_token').value='';
+  show('lock');
+};
+$('unlock').onclick=()=>{
+  const blob=localStorage.getItem('aw_vault');
+  const v=openVault($('pw').value, blob||'');
+  if(!v){$('lstatus').className='status bad';$('lstatus').textContent='wrong password';return;}
+  VAULT=v; $('pw').value=''; $('lstatus').textContent=''; show('gen');
+};
+$('lockbtn').onclick=()=>{VAULT=null;show('lock');};
+$('reset').onclick=()=>{ if(confirm('erase master+token from this device?')){localStorage.removeItem('aw_vault');VAULT=null;show('setup');} };
 
 $('go').onclick=async()=>{
-  $('go').disabled=true; $('result').classList.add('hide'); setG('generating...');
+  if(!VAULT){show('lock');return;}
+  $('go').disabled=true;$('result').classList.add('hide');setG('generating...');
   try{
-    const { data, error } = await supa.functions.invoke('generate', { body:{ days:selDays } });
-    if(error) throw new Error(error.message||'function error');
-    if(data && data.error) throw new Error(data.error);
-    $('load').textContent='KEY:  '+data.key+'\n\nloadstring(game:HttpGet("'+LOADER_URL+'"))()';
+    const sk=shortkey(); const entry=wrap(VAULT.m, sha256hex(sk));
+    const H={'Authorization':'token '+VAULT.t,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'};
+    setG('reading key list...');
+    const g=await fetch(API+'?ref='+BRANCH+'&t='+Date.now(),{headers:H});
+    if(!g.ok)throw new Error('github read '+g.status+' — token bad?');
+    const meta=await g.json();
+    let arr=[];try{arr=JSON.parse(atob(meta.content.replace(/\n/g,'')));}catch(e){arr=[];}
+    if(!Array.isArray(arr))arr=[];
+    const exp=selDays<=0?0:Math.floor(Date.now()/1000)+selDays*86400;
+    arr.push({d:entry,exp});
+    setG('publishing...');
+    const p=await fetch(API,{method:'PUT',headers:H,body:JSON.stringify({message:'add key',content:btoa(JSON.stringify(arr)),sha:meta.sha,branch:BRANCH})});
+    if(!p.ok){const e=await p.text();throw new Error('github write '+p.status+' '+e.slice(0,100));}
+    $('load').textContent='KEY:  '+sk+'\n\nloadstring(game:HttpGet("'+LOADER_URL+'"))()';
     $('result').classList.remove('hide');
-    setG('done ✓  '+(selDays<=0?'lifetime':selDays+'-day')+' key published — live in ~1 min','ok');
-  }catch(e){ setG(String(e.message||e),'bad'); }
-  finally{ $('go').disabled=false; }
+    setG('done ✓  '+(selDays<=0?'lifetime':selDays+'-day')+' key published — live ~1 min','ok');
+  }catch(e){setG(String(e.message||e),'bad');}
+  finally{$('go').disabled=false;}
 };
+function setG(m,c){$('gstatus').className='status '+(c||'mut');$('gstatus').textContent=m;}
 $('copy').onclick=()=>navigator.clipboard.writeText($('load').textContent);
 
-async function boot(){
-  if(!surl||!sanon){ show('cfg'); return; }
-  supa = createClient(surl, sanon);
-  supa.auth.onAuthStateChange(()=>{}); // keep session fresh
-  await gateByRole();
-}
-boot();
+show(localStorage.getItem('aw_vault') ? 'lock' : 'setup');
 </script>
 </body>
 </html>
