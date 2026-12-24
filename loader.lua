@@ -119,9 +119,10 @@ local function chacha(key32, nonce, data)
     return table.concat(out)
 end
 
--- entries in keys.json are either a bare base64 string (lifetime) or {d=base64, exp=unix_seconds} (exp 0 = lifetime).
--- returns: master(64 hex) or nil, and a reason string ("ok" | "expired" | "invalid"), plus seconds-left (or -1).
-local function validate(key, keys, now)
+-- entries in keys.json are a bare base64 string (lifetime) or {d=base64, dur=seconds} (dur 0 = lifetime).
+-- the duration is counted from FIRST use (the loader saves the unlock locally), not from when the key was made.
+-- returns: master(64 hex) or nil, reason ("ok" | "invalid"), and the key's duration in seconds (0 = lifetime).
+local function validate(key, keys)
     local kbytes = sha256(key)
     for _, e in ipairs(keys) do
         local d = (type(e) == "table") and e.d or (type(e) == "string" and e)
@@ -131,14 +132,13 @@ local function validate(key, keys, now)
             if pt:sub(1, 8) == "antiware" then
                 local master = pt:sub(9, 72)
                 if #master == 64 then
-                    local exp = (type(e) == "table" and tonumber(e.exp)) or 0
-                    if exp ~= 0 and now >= exp then return nil, "expired", 0 end
-                    return master, "ok", (exp == 0 and -1 or (exp - now))
+                    local dur = (type(e) == "table" and tonumber(e.dur)) or 0
+                    return master, "ok", dur
                 end
             end
         end
     end
-    return nil, "invalid", -1
+    return nil, "invalid", 0
 end
 
 local function runScript(master)
@@ -148,11 +148,47 @@ local function runScript(master)
     return assert(loadstring(script:sub(9), "=antiware"))()
 end
 
-local function timeLeft(sec)
-    if sec < 0 then return "lifetime" end
-    if sec >= 86400 then return math.floor(sec / 86400) .. "d left" end
-    if sec >= 3600 then return math.floor(sec / 3600) .. "h left" end
-    return math.max(0, math.floor(sec / 60)) .. "m left"
+local function durLabel(sec)
+    if sec <= 0 then return "lifetime" end
+    if sec >= 31536000 then return math.floor(sec / 31536000) .. " year(s)" end
+    if sec >= 86400 then return math.floor(sec / 86400) .. " day(s)" end
+    if sec >= 3600 then return math.floor(sec / 3600) .. " hour(s)" end
+    return math.max(1, math.floor(sec / 60)) .. " min"
+end
+
+-- local unlock persistence: once a key is accepted, remember it + its expiry so the panel is skipped until it runs out.
+local LKFILE = "antiware_unlock.txt"
+local function savedUnlock()
+    local ok, c = pcall(function() return (isfile and isfile(LKFILE)) and readfile(LKFILE) or nil end)
+    if ok and type(c) == "string" then
+        local k, e = c:match("^(.-)|(%-?%d+)$")
+        if k then return k, tonumber(e) end
+    end
+    return nil
+end
+local function writeUnlock(key, exp) pcall(function() if writefile then writefile(LKFILE, key .. "|" .. tostring(exp)) end end) end
+local function clearUnlock() pcall(function() if (isfile and isfile(LKFILE)) and delfile then delfile(LKFILE) end end) end
+local function fetchKeys()
+    local ok, k = pcall(function() return HttpService:JSONDecode(game:HttpGet(BASE .. "keys.json" .. fresh())) end)
+    if ok and type(k) == "table" then return k end
+    return nil
+end
+
+-- if this device already entered a key that is still inside its time, run straight away with no panel
+do
+    local skey, sexp = savedUnlock()
+    if skey and sexp then
+        if sexp == 0 or os.time() < sexp then
+            local keys = fetchKeys()
+            if keys then
+                local master = validate(skey, keys)
+                if master then return runScript(master) end   -- still valid & not revoked -> in, no panel
+            end
+            -- revoked or offline: fall through to the panel so they can re-enter
+        else
+            clearUnlock()   -- their time ran out
+        end
+    end
 end
 
 -- ============ in-game key panel ============
@@ -218,9 +254,11 @@ check.MouseButton1Click:Connect(function()
     if not ok or type(keys) ~= "table" then
         status.TextColor3 = Color3.fromRGB(255, 106, 106); status.Text = "network error, try again"; busy = false; return
     end
-    local master, reason, left = validate(key, keys, os.time())
+    local master, _, dur = validate(key, keys)
     if master then
-        status.TextColor3 = Color3.fromRGB(70, 225, 125); status.Text = "valid - " .. timeLeft(left)
+        local exp = (dur == 0) and 0 or (os.time() + dur)
+        writeUnlock(key, exp)   -- remember so the panel is skipped until this runs out
+        status.TextColor3 = Color3.fromRGB(70, 225, 125); status.Text = "unlocked for " .. durLabel(dur)
         task.wait(0.4)
         pcall(function() gui:Destroy() end)
         local ran, err = pcall(runScript, master)
@@ -228,6 +266,6 @@ check.MouseButton1Click:Connect(function()
         return
     end
     status.TextColor3 = Color3.fromRGB(255, 106, 106)
-    status.Text = (reason == "expired") and "key expired - buy a new one" or "invalid key"
+    status.Text = "invalid key"
     busy = false
 end)
