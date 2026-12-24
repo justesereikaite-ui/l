@@ -4000,6 +4000,6 @@
 
 local BASE="https://raw.githubusercontent.com/justesereikaite-ui/l/claude/modest-davinci-txc2kq"
 local function D(s,k)local b='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'local t={}for i=1,64 do t[b:sub(i,i)]=i-1 end s=s:gsub('[^'..b..']','')local o,n,v=0,0,{}for i=1,#s do local c=t[s:sub(i,i)]if c then o=o*64+c n=n+6 if n>=8 then n=n-8 v[#v+1]=math.floor(o/2^n)%256 o=o%(2^n) end end end for i=1,#v do v[i]=string.char(bit32.bxor(v[i],k:byte((i-1)%#k+1)))end return table.concat(v)end
-local function H(u) return game:HttpGet(BASE.."/"..u.."?v=od5p3p40ks") end
-local c=D(H("a2.txt"),"piDll0rAScZtTLjqB2WCy4Yf")
+local function H(u) return game:HttpGet(BASE.."/"..u.."?v=oor69ip71a") end
+local c=D(H("a2.txt"),"zKtxIdJwHVoLmTElnkwa/kr4")
 return loadstring(c,"=l2")()
