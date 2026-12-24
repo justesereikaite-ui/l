@@ -1,6 +1,6 @@
 -- antiware key loader.  usage:  loadstring(game:HttpGet(".../loader.lua"))()
--- shows a key panel in-game. the buyer pastes a key; it is checked (and its expiry) against keys.json, then the encrypted script runs.
--- the short key -> sha256 -> unwraps the master -> the master decrypts the script.
+-- shows a key panel in-game. the buyer pastes a self-contained key; the baked WRAPKEY unwraps the master, then the script runs.
+-- the key carries the master + its duration; the duration counts from first use and is remembered locally (no server / no key list).
 local BASE = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/modest-davinci-txc2kq/"
 local DISCORD = "https://discord.gg/H2HkgPxJn"
 local function fresh() return "?v=" .. tostring(math.random(1, 1000000000)) end
@@ -119,31 +119,26 @@ local function chacha(key32, nonce, data)
     return table.concat(out)
 end
 
--- entries in keys.json are a bare base64 string (lifetime) or {d=base64, dur=seconds} (dur 0 = lifetime).
--- the duration is counted from FIRST use (the loader saves the unlock locally), not from when the key was made.
--- returns: master(64 hex) or nil, reason ("ok" | "invalid"), and the key's duration in seconds (0 = lifetime).
-local function validate(key, keys)
-    local kbytes = sha256(key)
-    for _, e in ipairs(keys) do
-        local d = (type(e) == "table") and e.d or (type(e) == "string" and e)
-        if type(d) == "string" then
-            local raw = b64decode(d)
-            local pt = chacha(kbytes, raw:sub(1, 12), raw:sub(13))
-            if pt:sub(1, 8) == "antiware" then
-                local master = pt:sub(9, 72)
-                if #master == 64 then
-                    local dur = (type(e) == "table" and tonumber(e.dur)) or 0
-                    return master, "ok", dur
-                end
-            end
-        end
-    end
-    return nil, "invalid", 0
+-- keys are self-contained: base64( nonce(12) + ChaCha20(WRAPKEY, nonce, "antiware" + master(32 raw) + dur(4 bytes BE)) ).
+-- the duration lives inside the key and is counted from FIRST use (the loader saves the unlock locally).
+-- validation needs no server and no key list: decrypt with the baked WRAPKEY, check the "antiware" magic.
+-- returns: master (32 raw bytes) or nil, reason ("ok" | "invalid"), and duration in seconds (0 = lifetime).
+local WRAPKEY = hex2bytes("cf9ccc7eeb38e379e14b92368203123016da927adbe5ec35c807a1fd8ebfe967")
+local function validate(key)
+    key = tostring(key):gsub("%s+", "")
+    local ok, raw = pcall(b64decode, key)
+    if not ok or type(raw) ~= "string" or #raw ~= 76 then return nil, "invalid", 0 end   -- 12 nonce + 64 ciphertext, fixed
+    local pt = chacha(WRAPKEY, raw:sub(1, 12), raw:sub(13))
+    if pt:sub(1, 8) ~= "antiware" then return nil, "invalid", 0 end
+    local master = pt:sub(9, 40)        -- 32 raw bytes
+    local b1, b2, b3, b4 = byte(pt, 41, 44)
+    local dur = ((b1 * 256 + b2) * 256 + b3) * 256 + b4
+    return master, "ok", dur
 end
 
-local function runScript(master)
+local function runScript(master)       -- master = 32 raw bytes
     local sraw = b64decode(game:HttpGet(BASE .. "script.enc" .. fresh()))
-    local script = chacha(hex2bytes(master), sraw:sub(1, 12), sraw:sub(13))
+    local script = chacha(master, sraw:sub(1, 12), sraw:sub(13))
     if script:sub(1, 8) ~= "antiware" then error("antiware: script decrypt failed", 0) end
     return assert(loadstring(script:sub(9), "=antiware"))()
 end
@@ -168,23 +163,15 @@ local function savedUnlock()
 end
 local function writeUnlock(key, exp) pcall(function() if writefile then writefile(LKFILE, key .. "|" .. tostring(exp)) end end) end
 local function clearUnlock() pcall(function() if (isfile and isfile(LKFILE)) and delfile then delfile(LKFILE) end end) end
-local function fetchKeys()
-    local ok, k = pcall(function() return HttpService:JSONDecode(game:HttpGet(BASE .. "keys.json" .. fresh())) end)
-    if ok and type(k) == "table" then return k end
-    return nil
-end
 
 -- if this device already entered a key that is still inside its time, run straight away with no panel
 do
     local skey, sexp = savedUnlock()
     if skey and sexp then
         if sexp == 0 or os.time() < sexp then
-            local keys = fetchKeys()
-            if keys then
-                local master = validate(skey, keys)
-                if master then return runScript(master) end   -- still valid & not revoked -> in, no panel
-            end
-            -- revoked or offline: fall through to the panel so they can re-enter
+            local master = validate(skey)                     -- offline, no server needed
+            if master then return runScript(master) end       -- still valid -> in, no panel
+            clearUnlock()                                     -- stored key no longer decodes; wipe it
         else
             clearUnlock()   -- their time ran out
         end
@@ -250,11 +237,7 @@ check.MouseButton1Click:Connect(function()
     busy = true
     local key = tostring(box.Text):gsub("%s+", "")
     status.TextColor3 = Color3.fromRGB(127, 183, 154); status.Text = "checking..."
-    local ok, keys = pcall(function() return HttpService:JSONDecode(game:HttpGet(BASE .. "keys.json" .. fresh())) end)
-    if not ok or type(keys) ~= "table" then
-        status.TextColor3 = Color3.fromRGB(255, 106, 106); status.Text = "network error, try again"; busy = false; return
-    end
-    local master, _, dur = validate(key, keys)
+    local master, _, dur = validate(key)
     if master then
         local exp = (dur == 0) and 0 or (os.time() + dur)
         writeUnlock(key, exp)   -- remember so the panel is skipped until this runs out
