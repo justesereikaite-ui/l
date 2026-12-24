@@ -1,21 +1,14 @@
--- antiware key loader.  usage:
---   script_key="xxxxxxxx"
---   loadstring(game:HttpGet(".../loader.lua"))()
--- the script lives on github only as an encrypted file (script.enc). without a valid script_key in keys.json it cannot be decrypted,
--- so a plain loadstring yields nothing. the short key -> sha256 -> unwraps the master -> the master decrypts the script.
-local KEY = script_key
-if KEY == nil and getgenv then local ok, g = pcall(getgenv) if ok and g then KEY = g.script_key end end
-if type(KEY) ~= "string" or #KEY == 0 then
-    error('antiware: no key. put  script_key="your key"  on the line ABOVE the loadstring.', 0)
-end
-
+-- antiware key loader.  usage:  loadstring(game:HttpGet(".../loader.lua"))()
+-- shows a key panel in-game. the buyer pastes a key; it is checked (and its expiry) against keys.json, then the encrypted script runs.
+-- the short key -> sha256 -> unwraps the master -> the master decrypts the script.
 local BASE = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/modest-davinci-txc2kq/"
+local DISCORD = "https://discord.gg/H2HkgPxJn"
 local function fresh() return "?v=" .. tostring(math.random(1, 1000000000)) end
 local HttpService = game:GetService("HttpService")
 local band, bxor, bnot, rrot, rsh, lrot, extract, byte, schar =
     bit32.band, bit32.bxor, bit32.bnot, bit32.rrotate, bit32.rshift, bit32.lrotate, bit32.extract, string.byte, string.char
 
--- SHA-256 (RFC 6234), validated against hashlib
+-- SHA-256 (validated against hashlib)
 local SK = {
 0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
 0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
@@ -63,13 +56,11 @@ local function sha256(msg)
     end
     return table.concat(out)
 end
-
 local function hex2bytes(h)
     local t = {}
     for i = 1, #h, 2 do t[#t + 1] = schar(tonumber(h:sub(i, i + 1), 16)) end
     return table.concat(t)
 end
-
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local DEC = {}
 for i = 1, 64 do DEC[B64:sub(i, i)] = i - 1 end
@@ -90,8 +81,6 @@ local function b64decode(data)
     end
     return table.concat(out)
 end
-
--- chacha20 (RFC 8439) decrypt. key32: 32 raw bytes. nonce: 12 raw bytes. data length a multiple of 64.
 local function chacha(key32, nonce, data)
     local s = { 0x61707865, 0x3320646e, 0x79622d32, 0x6b206574 }
     for i = 0, 7 do
@@ -130,21 +119,115 @@ local function chacha(key32, nonce, data)
     return table.concat(out)
 end
 
--- 1) unwrap the master using sha256(script_key) as the key
-local kbytes = sha256(KEY)
-local keys = HttpService:JSONDecode(game:HttpGet(BASE .. "keys.json" .. fresh()))
-local master
-for _, entry in ipairs(keys) do
-    if type(entry) == "string" then
-        local raw = b64decode(entry)
-        local pt = chacha(kbytes, raw:sub(1, 12), raw:sub(13))
-        if pt:sub(1, 8) == "antiware" then master = pt:sub(9, 72) break end
+-- entries in keys.json are either a bare base64 string (lifetime) or {d=base64, exp=unix_seconds} (exp 0 = lifetime).
+-- returns: master(64 hex) or nil, and a reason string ("ok" | "expired" | "invalid"), plus seconds-left (or -1).
+local function validate(key, keys, now)
+    local kbytes = sha256(key)
+    for _, e in ipairs(keys) do
+        local d = (type(e) == "table") and e.d or (type(e) == "string" and e)
+        if type(d) == "string" then
+            local raw = b64decode(d)
+            local pt = chacha(kbytes, raw:sub(1, 12), raw:sub(13))
+            if pt:sub(1, 8) == "antiware" then
+                local master = pt:sub(9, 72)
+                if #master == 64 then
+                    local exp = (type(e) == "table" and tonumber(e.exp)) or 0
+                    if exp ~= 0 and now >= exp then return nil, "expired", 0 end
+                    return master, "ok", (exp == 0 and -1 or (exp - now))
+                end
+            end
+        end
     end
+    return nil, "invalid", -1
 end
-if not master or #master ~= 64 then error("antiware: invalid or revoked key", 0) end
 
--- 2) decrypt the script with the master (64 hex -> 32 bytes) and run it
-local sraw = b64decode(game:HttpGet(BASE .. "script.enc" .. fresh()))
-local script = chacha(hex2bytes(master), sraw:sub(1, 12), sraw:sub(13))
-if script:sub(1, 8) ~= "antiware" then error("antiware: script decrypt failed", 0) end
-return assert(loadstring(script:sub(9), "=antiware"))()
+local function runScript(master)
+    local sraw = b64decode(game:HttpGet(BASE .. "script.enc" .. fresh()))
+    local script = chacha(hex2bytes(master), sraw:sub(1, 12), sraw:sub(13))
+    if script:sub(1, 8) ~= "antiware" then error("antiware: script decrypt failed", 0) end
+    return assert(loadstring(script:sub(9), "=antiware"))()
+end
+
+local function timeLeft(sec)
+    if sec < 0 then return "lifetime" end
+    if sec >= 86400 then return math.floor(sec / 86400) .. "d left" end
+    if sec >= 3600 then return math.floor(sec / 3600) .. "h left" end
+    return math.max(0, math.floor(sec / 60)) .. "m left"
+end
+
+-- ============ in-game key panel ============
+local function New(class, props)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do o[k] = v end
+    return o
+end
+local function uiParent()
+    local ok, h = pcall(function() return gethui and gethui() end)
+    if ok and h then return h end
+    return game:GetService("CoreGui")
+end
+
+local gui = New("ScreenGui", { Name = "antiware_" .. tostring(math.random(1e5, 1e6)), ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
+pcall(function() gui.Parent = uiParent() end)
+
+local shade = New("Frame", { Parent = gui, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, BorderSizePixel = 0 })
+local panel = New("Frame", { Parent = gui, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(300, 220), BackgroundColor3 = Color3.fromRGB(12, 20, 15), BorderSizePixel = 0 })
+New("UICorner", { Parent = panel, CornerRadius = UDim.new(0, 10) })
+New("UIStroke", { Parent = panel, Color = Color3.fromRGB(70, 225, 125), Transparency = 0.55, Thickness = 1 })
+
+New("TextLabel", { Parent = panel, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 16), Size = UDim2.new(1, 0, 0, 22),
+    Font = Enum.Font.GothamBold, Text = "antiware", TextSize = 18, TextColor3 = Color3.fromRGB(70, 225, 125) })
+New("TextLabel", { Parent = panel, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 40), Size = UDim2.new(1, 0, 0, 16),
+    Font = Enum.Font.Gotham, Text = "enter your key", TextSize = 12, TextColor3 = Color3.fromRGB(127, 183, 154) })
+
+local box = New("TextBox", { Parent = panel, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 68),
+    Size = UDim2.fromOffset(260, 36), BackgroundColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 0.35,
+    Font = Enum.Font.Code, PlaceholderText = "paste key here", Text = "", TextSize = 14, TextColor3 = Color3.fromRGB(214, 255, 230),
+    ClearTextOnFocus = false, BorderSizePixel = 0 })
+New("UICorner", { Parent = box, CornerRadius = UDim.new(0, 7) })
+New("UIStroke", { Parent = box, Color = Color3.fromRGB(70, 225, 125), Transparency = 0.6, Thickness = 1 })
+
+local status = New("TextLabel", { Parent = panel, BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 110), Size = UDim2.new(1, 0, 0, 16),
+    Font = Enum.Font.Gotham, Text = "", TextSize = 12, TextColor3 = Color3.fromRGB(255, 106, 106) })
+
+local check = New("TextButton", { Parent = panel, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 134),
+    Size = UDim2.fromOffset(260, 38), BackgroundColor3 = Color3.fromRGB(70, 225, 125), BackgroundTransparency = 0.78,
+    Font = Enum.Font.GothamBold, Text = "CHECK KEY", TextSize = 14, TextColor3 = Color3.fromRGB(234, 255, 242), AutoButtonColor = true, BorderSizePixel = 0 })
+New("UICorner", { Parent = check, CornerRadius = UDim.new(0, 8) })
+New("UIStroke", { Parent = check, Color = Color3.fromRGB(70, 225, 125), Transparency = 0.4, Thickness = 1 })
+
+local buy = New("TextButton", { Parent = panel, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 178),
+    Size = UDim2.fromOffset(260, 30), BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.92,
+    Font = Enum.Font.Gotham, Text = "BUY KEY  (tap to copy discord)", TextSize = 12, TextColor3 = Color3.fromRGB(127, 183, 154), BorderSizePixel = 0 })
+New("UICorner", { Parent = buy, CornerRadius = UDim.new(0, 8) })
+
+buy.MouseButton1Click:Connect(function()
+    local ok = pcall(function() (setclipboard or toclipboard or (syn and syn.write_clipboard))(DISCORD) end)
+    status.TextColor3 = Color3.fromRGB(70, 225, 125)
+    status.Text = ok and "discord copied: discord.gg/H2HkgPxJn" or DISCORD
+end)
+
+local busy = false
+check.MouseButton1Click:Connect(function()
+    if busy then return end
+    busy = true
+    local key = tostring(box.Text):gsub("%s+", "")
+    status.TextColor3 = Color3.fromRGB(127, 183, 154); status.Text = "checking..."
+    local ok, keys = pcall(function() return HttpService:JSONDecode(game:HttpGet(BASE .. "keys.json" .. fresh())) end)
+    if not ok or type(keys) ~= "table" then
+        status.TextColor3 = Color3.fromRGB(255, 106, 106); status.Text = "network error, try again"; busy = false; return
+    end
+    local master, reason, left = validate(key, keys, os.time())
+    if master then
+        status.TextColor3 = Color3.fromRGB(70, 225, 125); status.Text = "valid - " .. timeLeft(left)
+        task.wait(0.4)
+        pcall(function() gui:Destroy() end)
+        local ran, err = pcall(runScript, master)
+        if not ran then warn("antiware: " .. tostring(err)) end
+        return
+    end
+    status.TextColor3 = Color3.fromRGB(255, 106, 106)
+    status.Text = (reason == "expired") and "key expired - buy a new one" or "invalid key"
+    busy = false
+end)
