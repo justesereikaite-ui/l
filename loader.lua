@@ -33,6 +33,7 @@ end
 -- the key carries the master + its duration; the duration counts from first use and is remembered locally (no server / no key list).
 local BASE = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/modest-davinci-txc2kq/"
 local DISCORD = "https://discord.gg/H2HkgPxJn"
+local CLAIM_URL = ""   -- set to the claim endpoint (…workers.dev) to lock a key to its first redeemer; "" = disabled
 local function fresh() return "?v=" .. tostring(math.random(1, 1000000000)) end
 local HttpService = game:GetService("HttpService")
 local band, bxor, bnot, rrot, rsh, lrot, extract, byte, schar =
@@ -181,6 +182,26 @@ local function validate(key)
     return master, "ok", dur
 end
 
+local function tohex(s) return (s:gsub(".", function(c) return string.format("%02x", c:byte()) end)) end
+
+-- first-redeemer lock. returns ok(bool), status: "ok"/"owner"/"claimed" good; "taken" = used elsewhere; "net" = unreachable.
+local function claimKey(key)
+    if CLAIM_URL == "" then return true, "ok" end
+    local kh = tohex(sha256(key)):sub(1, 32)   -- 16-byte key hash, hex
+    local dh = tohex(deviceTag())              -- 16-byte device hash, hex
+    for _ = 1, 2 do
+        local ok, res = pcall(function()
+            return HttpService:JSONDecode(game:HttpGet(CLAIM_URL .. "?k=" .. kh .. "&d=" .. dh))
+        end)
+        if ok and type(res) == "table" then
+            if res.ok == true then return true, tostring(res.status) end
+            return false, tostring(res.status or "taken")
+        end
+        task.wait(1)
+    end
+    return false, "net"
+end
+
 local function runScript(master)       -- master = 32 raw bytes
     local sraw = b64decode(game:HttpGet(BASE .. "script.enc" .. fresh()))
     local script = chacha(master, sraw:sub(1, 12), sraw:sub(13))
@@ -214,9 +235,14 @@ do
     local skey, sexp = savedUnlock()
     if skey and sexp then
         if sexp == 0 or os.time() < sexp then
-            local master = validate(skey)                     -- offline, no server needed
-            if master then return runScript(master) end       -- still valid -> in, no panel
-            clearUnlock()                                     -- stored key no longer decodes; wipe it
+            local master = validate(skey)
+            if master then
+                local cok, cstatus = claimKey(skey)
+                if cok or cstatus == "net" then return runScript(master) end  -- owner, or endpoint blip: let them play
+                clearUnlock()                                 -- "taken": another device owns this key now
+            else
+                clearUnlock()                                 -- stored key no longer decodes; wipe it
+            end
         else
             clearUnlock()   -- their time ran out
         end
@@ -284,6 +310,13 @@ check.MouseButton1Click:Connect(function()
     status.TextColor3 = Color3.fromRGB(127, 183, 154); status.Text = "checking..."
     local master, reason, dur = validate(key)
     if master then
+        local cok, cstatus = claimKey(key)   -- lock the key to this device on first redeem
+        if not cok then
+            status.TextColor3 = Color3.fromRGB(255, 106, 106)
+            status.Text = (cstatus == "taken") and "key already in use on another device"
+                or "couldn't verify key - try again"
+            busy = false; return
+        end
         local exp = (dur == 0) and 0 or (os.time() + dur)
         writeUnlock(key, exp)   -- remember so the panel is skipped until this runs out
         status.TextColor3 = Color3.fromRGB(70, 225, 125); status.Text = "unlocked for " .. durLabel(dur)
