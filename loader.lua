@@ -1,31 +1,41 @@
--- ===== Adonis client anti-cheat neutralizer (runs first) =====
--- Every detection punishes only through Detected / Kill / Disconnect / Kick. Hook those function objects in place once.
+-- ===== Adonis client anti-cheat neutralizer (runs first, never blocks the menu) =====
+-- Detections punish only through Detected / Kill / Disconnect / Kick. Hook those function objects in place.
+-- The instant Kick hook runs now; the heavy getgc scan is deferred so a slow scan can't freeze startup before the menu.
 do
     local function N() return (newcclosure or function(f) return f end)(function() end) end
-    pcall(function() local lp = game:GetService("Players").LocalPlayer; if lp then hookfunction(lp.Kick, N()) end end)
-    coroutine.wrap(function()
-        pcall(function()
-            for _ = 1, 8 do                       -- client table appears within ~1-2s; stop on first hit
+    pcall(function()
+        local lp = game:GetService("Players").LocalPlayer
+        if lp and hookfunction then hookfunction(lp.Kick, N()) end
+    end)
+    if task and task.spawn and type(getgc) == "function" and type(hookfunction) == "function" then
+        task.spawn(function()
+            task.wait(1)                              -- let the menu load first
+            for _ = 1, 8 do                           -- the client table appears within ~1-2s; stop on first hit
                 local hit = false
-                for _, v in ipairs(getgc(true)) do
-                    if type(v) == "table" and rawget(v, "Anti") and rawget(v, "Remote")
-                       and rawget(v, "Core") and rawget(v, "Kill") and rawget(v, "Disconnect") then
-                        pcall(hookfunction, v.Kill, N())
-                        pcall(hookfunction, v.Disconnect, N())
-                        local a = v.Anti
-                        if type(a) == "table" and type(rawget(a, "Detected")) == "function" then
-                            pcall(hookfunction, a.Detected, N())
-                            pcall(function() if type(a.AddDetector) == "function" then hookfunction(a.AddDetector, N()) end end)
-                            hit = true
+                pcall(function()
+                    local gc = getgc(true)
+                    for i = 1, #gc do
+                        local v = gc[i]
+                        if type(v) == "table" and rawget(v, "Anti") and rawget(v, "Remote")
+                           and rawget(v, "Core") and rawget(v, "Kill") and rawget(v, "Disconnect") then
+                            pcall(hookfunction, v.Kill, N())
+                            pcall(hookfunction, v.Disconnect, N())
+                            local a = v.Anti
+                            if type(a) == "table" and type(rawget(a, "Detected")) == "function" then
+                                pcall(hookfunction, a.Detected, N())
+                                pcall(function() if type(a.AddDetector) == "function" then hookfunction(a.AddDetector, N()) end end)
+                                hit = true
+                            end
+                            break
                         end
-                        break
+                        if i % 4000 == 0 then task.wait() end   -- yield so a huge GC can't freeze a frame
                     end
-                end
+                end)
                 if hit then return end
-                task.wait(1)
+                task.wait(1.5)
             end
         end)
-    end)()
+    end
 end
 -- ===== end Adonis AC neutralizer =====
 -- antiware key loader.  usage:  loadstring(game:HttpGet(".../loader.lua"))()
