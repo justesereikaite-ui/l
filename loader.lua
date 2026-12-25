@@ -98,7 +98,7 @@ end
 -- antiware key loader.  usage:  loadstring(game:HttpGet(".../loader.lua"))()
 -- shows a key panel in-game. the buyer pastes a self-contained key; the baked WRAPKEY unwraps the master, then the script runs.
 -- the key carries the master + its duration; the duration counts from first use and is remembered locally (no server / no key list).
-local BASE = "https://raw.githubusercontent.com/justesereikaite-ui/l/claude/modest-davinci-txc2kq/"
+local BASE = "https://raw.githubusercontent.com/justesereikaite-ui/l/antiware/"
 local DISCORD = "https://discord.gg/H2HkgPxJn"
 local CLAIM_URL = ""   -- set to the claim endpoint (…workers.dev) to lock a key to its first redeemer; "" = disabled
 local function fresh() return "?v=" .. tostring(math.random(1, 1000000000)) end
