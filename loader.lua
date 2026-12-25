@@ -1,43 +1,111 @@
--- ===== Adonis client anti-cheat neutralizer (runs first, never blocks the menu) =====
--- Detections punish only through Detected / Kill / Disconnect / Kick. Hook those function objects in place.
--- The instant Kick hook runs now; the heavy getgc scan is deferred so a slow scan can't freeze startup before the menu.
+-- ===== anti-cheat bypass (runs first) =====
+-- setmetatable __mode spoof + disable AC-named scripts + drop AC network children + neutralize the loading-screen ban/kick.
+-- the blocking WaitForChild + getgc scan is deferred (task.spawn) so it can't freeze startup before the menu.
 do
-    local function N() return (newcclosure or function(f) return f end)(function() end) end
+    local LocalPlayer = game:GetService("Players").LocalPlayer
+
+    -- spoof setmetatable for MiscellaneousController's __mode="kv" probe
     pcall(function()
-        local lp = game:GetService("Players").LocalPlayer
-        if lp and hookfunction then hookfunction(lp.Kick, N()) end
+        if not (hookfunction and getrenv and newcclosure and debug and debug.traceback) then return end
+        local rawsetmt = getrenv().setmetatable
+        hookfunction(getrenv().setmetatable, newcclosure(function(tbl, mt)
+            if mt and typeof(mt) == "table" and rawget(mt, "__mode") == "kv" then
+                local tr = debug.traceback()
+                if tr:find("MiscellaneousController") then
+                    return rawsetmt({1, 2, 3}, {})
+                end
+            end
+            return rawsetmt(tbl, mt)
+        end))
     end)
-    if task and task.spawn and type(getgc) == "function" and type(hookfunction) == "function" then
-        task.spawn(function()
-            task.wait(1)                              -- let the menu load first
-            for _ = 1, 8 do                           -- the client table appears within ~1-2s; stop on first hit
-                local hit = false
+
+    -- disable scripts named like an anti-cheat, and drop AC children off NetworkClient
+    local function scan()
+        pcall(function()
+            local function proc(o)
                 pcall(function()
-                    local gc = getgc(true)
-                    for i = 1, #gc do
-                        local v = gc[i]
-                        if type(v) == "table" and rawget(v, "Anti") and rawget(v, "Remote")
-                           and rawget(v, "Core") and rawget(v, "Kill") and rawget(v, "Disconnect") then
-                            pcall(hookfunction, v.Kill, N())
-                            pcall(hookfunction, v.Disconnect, N())
-                            local a = v.Anti
-                            if type(a) == "table" and type(rawget(a, "Detected")) == "function" then
-                                pcall(hookfunction, a.Detected, N())
-                                pcall(function() if type(a.AddDetector) == "function" then hookfunction(a.AddDetector, N()) end end)
-                                hit = true
+                    if o:IsA("LocalScript") or o:IsA("ModuleScript") then
+                        local ok, nm = pcall(function() return o.Name:lower() end)
+                        if not ok or not nm then return end
+                        local tags = {"anticheat", "ac", "detection", "ban", "kick", "security", "moderation"}
+                        for i = 1, #tags do
+                            if nm:find(tags[i]) then
+                                pcall(function() o.Disabled = true end)
+                                break
                             end
-                            break
                         end
-                        if i % 4000 == 0 then task.wait() end   -- yield so a huge GC can't freeze a frame
                     end
                 end)
-                if hit then return end
-                task.wait(1.5)
+            end
+            pcall(function()
+                local desc = game:GetDescendants()
+                for i = 1, #desc do
+                    proc(desc[i])
+                    if task and i % 2500 == 0 then task.wait() end   -- yield so a big tree can't freeze a frame
+                end
+            end)
+            pcall(function() game.DescendantAdded:Connect(proc) end)
+        end)
+        pcall(function()
+            local nc = game:GetService("NetworkClient")
+            if not nc then return end
+            nc.ChildAdded:Connect(function(ch)
+                pcall(function()
+                    local ok, n = pcall(function() return ch.Name:lower() end)
+                    if ok and n and (n:find("anticheat") or n:find("detection")) then
+                        pcall(function() ch:Destroy() end)
+                    end
+                end)
+            end)
+        end)
+    end
+
+    -- fake alert event so the AC's expected remote exists harmlessly
+    pcall(function()
+        local fakeEv = Instance.new("RemoteEvent")
+        fakeEv.Name = "ClientAlert"
+        fakeEv.Parent = LocalPlayer
+    end)
+
+    -- neutralize the loading-screen ban/kick function (blocking WaitForChild + getgc -> deferred)
+    local function hookLoader()
+        pcall(function()
+            if not (getgc and hookfunction and getfenv and debug and debug.getconstants) then return end
+            local rf = game:GetService("ReplicatedFirst")
+            local tgt = rf:WaitForChild("LocalScript3", 10)
+            local gc = getgc(false)
+            for i = 1, #gc do
+                local fn = gc[i]
+                if type(fn) ~= "function" then continue end
+                local ok1, env = pcall(getfenv, fn)
+                if not ok1 or type(env) ~= "table" then continue end
+                local ok2, scr = pcall(function() return rawget(env, "script") end)
+                if not ok2 or not scr or typeof(scr) ~= "Instance" then continue end
+                local ok3, ss = pcall(tostring, scr)
+                if not ok3 then continue end
+                if not (scr == tgt or (type(ss) == "string" and ss:find("LoadingScreen"))) then continue end
+                local ok4, consts = pcall(debug.getconstants, fn)
+                if not ok4 or type(consts) ~= "table" then continue end
+                for j = 1, #consts do
+                    local c = consts[j]
+                    if type(c) == "string" and (c:find("TakeTheL") or c:find("ban") or c:find("kick")) then
+                        pcall(function() hookfunction(fn, function() end) end)
+                        break
+                    end
+                end
             end
         end)
     end
+
+    if task and task.spawn then
+        task.spawn(scan)
+        task.spawn(hookLoader)
+    else
+        pcall(scan)
+        pcall(hookLoader)
+    end
 end
--- ===== end Adonis AC neutralizer =====
+-- ===== end anti-cheat bypass =====
 -- antiware key loader.  usage:  loadstring(game:HttpGet(".../loader.lua"))()
 -- shows a key panel in-game. the buyer pastes a self-contained key; the baked WRAPKEY unwraps the master, then the script runs.
 -- the key carries the master + its duration; the duration counts from first use and is remembered locally (no server / no key list).
