@@ -4,20 +4,8 @@
 do
     local LocalPlayer = game:GetService("Players").LocalPlayer
 
-    -- spoof setmetatable for MiscellaneousController's __mode="kv" probe
-    pcall(function()
-        if not (hookfunction and getrenv and newcclosure and debug and debug.traceback) then return end
-        local rawsetmt = getrenv().setmetatable
-        hookfunction(getrenv().setmetatable, newcclosure(function(tbl, mt)
-            if mt and typeof(mt) == "table" and rawget(mt, "__mode") == "kv" then
-                local tr = debug.traceback()
-                if tr:find("MiscellaneousController") then
-                    return rawsetmt({1, 2, 3}, {})
-                end
-            end
-            return rawsetmt(tbl, mt)
-        end))
-    end)
+    -- (removed) global setmetatable hook for MiscellaneousController: hooking a core C function crashes/closes Roblox on Delta mobile.
+    -- if that specific detection needs defeating it has to be done without hooking setmetatable.
 
     -- disable scripts named like an anti-cheat, and drop AC children off NetworkClient
     local function scan()
