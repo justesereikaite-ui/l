@@ -27,9 +27,10 @@ do
                     if o:IsA("LocalScript") or o:IsA("ModuleScript") then
                         local ok, nm = pcall(function() return o.Name:lower() end)
                         if not ok or not nm then return end
-                        local tags = {"anticheat", "ac", "detection", "ban", "kick", "security", "moderation"}
+                        -- specific AC names only. broad tags like "ac"/"ban" match Character/Backpack/urban and disable core game scripts -> crash.
+                        local tags = {"anticheat", "anti_cheat", "anti-cheat", "detection", "moderation"}
                         for i = 1, #tags do
-                            if nm:find(tags[i]) then
+                            if nm:find(tags[i], 1, true) then
                                 pcall(function() o.Disabled = true end)
                                 break
                             end
