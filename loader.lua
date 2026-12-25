@@ -149,11 +149,22 @@ local function chacha(key32, nonce, data)
     return table.concat(out)
 end
 
--- keys are self-contained: base64( nonce(12) + ChaCha20(WRAPKEY, nonce, "antiware" + master(32 raw) + dur(4 bytes BE)) ).
+-- keys are self-contained: base64( nonce(12) + ChaCha20(WRAPKEY, nonce,
+--   "antiware"(8) + master(32 raw) + dur(4 bytes BE) + hwidtag(16) ) ), padded to one 64-byte block.
 -- the duration lives inside the key and is counted from FIRST use (the loader saves the unlock locally).
+-- hwidtag = first 16 bytes of sha256(device id); all-zero means the key is unbound (works on any device).
 -- validation needs no server and no key list: decrypt with the baked WRAPKEY, check the "antiware" magic.
--- returns: master (32 raw bytes) or nil, reason ("ok" | "invalid"), and duration in seconds (0 = lifetime).
+-- returns: master (32 raw bytes) or nil, reason ("ok" | "invalid" | "hwid"), and duration in seconds (0 = lifetime).
 local WRAPKEY = hex2bytes("cf9ccc7eeb38e379e14b92368203123016da927adbe5ec35c807a1fd8ebfe967")
+
+-- stable per-device id from the executor; hashed so the raw id never leaves the device.
+local function deviceTag()
+    local id
+    pcall(function() if gethwid then id = gethwid() end end)
+    if not id then pcall(function() id = game:GetService("RbxAnalyticsService"):GetClientId() end) end
+    return sha256(tostring(id or "")):sub(1, 16)   -- 16 raw bytes; must match the buyer's "get my id" snippet
+end
+
 local function validate(key)
     key = tostring(key):gsub("%s+", "")
     local ok, raw = pcall(b64decode, key)
@@ -163,6 +174,10 @@ local function validate(key)
     local master = pt:sub(9, 40)        -- 32 raw bytes
     local b1, b2, b3, b4 = byte(pt, 41, 44)
     local dur = ((b1 * 256 + b2) * 256 + b3) * 256 + b4
+    local hwidtag = pt:sub(45, 60)      -- 16 raw bytes
+    if hwidtag:gsub("[%z ]", "") ~= "" then          -- all \0 or spaces = unbound (older keys padded with spaces still work)
+        if hwidtag ~= deviceTag() then return nil, "hwid", 0 end
+    end
     return master, "ok", dur
 end
 
@@ -267,7 +282,7 @@ check.MouseButton1Click:Connect(function()
     busy = true
     local key = tostring(box.Text):gsub("%s+", "")
     status.TextColor3 = Color3.fromRGB(127, 183, 154); status.Text = "checking..."
-    local master, _, dur = validate(key)
+    local master, reason, dur = validate(key)
     if master then
         local exp = (dur == 0) and 0 or (os.time() + dur)
         writeUnlock(key, exp)   -- remember so the panel is skipped until this runs out
@@ -279,6 +294,6 @@ check.MouseButton1Click:Connect(function()
         return
     end
     status.TextColor3 = Color3.fromRGB(255, 106, 106)
-    status.Text = "invalid key"
+    status.Text = (reason == "hwid") and "this key is locked to another device" or "invalid key"
     busy = false
 end)

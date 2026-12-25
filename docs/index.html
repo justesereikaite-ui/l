@@ -45,6 +45,13 @@
       <div><label>custom days</label><input id="cdays" type="number" min="1" placeholder="e.g. 90"></div>
       <div><label>custom years</label><input id="cyears" type="number" min="1" placeholder="e.g. 2"></div>
     </div>
+    <label style="margin-top:10px">buyer device id &nbsp;<span style="color:#7fb79a">(empty = works on any device)</span></label>
+    <input id="hwid" placeholder="paste the id the buyer sent you">
+    <details style="margin-top:8px">
+      <summary style="font-size:12px;color:#7fb79a;cursor:pointer">snippet the buyer runs to get their id</summary>
+      <div class="out" id="idsnip" style="margin-top:8px"></div>
+      <button class="ghost" id="copysnip" style="margin-top:8px;width:100%">copy snippet</button>
+    </details>
     <div class="cur" id="cur"></div>
     <button class="big" id="go">⚡ GENERATE KEY</button>
     <div class="status" id="gstatus"></div>
@@ -84,13 +91,14 @@ function paint(){ document.querySelectorAll('.dur').forEach(b=>b.classList.toggl
 function custom(){ const dy=parseInt($('cdays').value||'0',10), yr=parseInt($('cyears').value||'0',10); const days=(isNaN(dy)?0:dy)+(isNaN(yr)?0:yr)*365; if(days>0){selDur=days*86400; selText=days+' day(s)'; document.querySelectorAll('.dur').forEach(b=>b.classList.remove('sel')); $('cur').textContent='selected: '+selText;} }
 $('cdays').oninput=custom; $('cyears').oninput=custom;
 
-function makeKey(dur){
+function makeKey(dur, hwidTag){                          // hwidTag = Uint8Array(16); all-zero = unbound
   const mr=hx(MASTER);                                  // 32 raw master bytes
-  const pre=new Uint8Array(8+32+4);
+  const pre=new Uint8Array(8+32+4+16);
   const magic="antiware"; for(let i=0;i<8;i++)pre[i]=magic.charCodeAt(i);
   pre.set(mr,8);
   pre[40]=(dur>>>24)&255; pre[41]=(dur>>>16)&255; pre[42]=(dur>>>8)&255; pre[43]=dur&255;  // big-endian u32
-  const pt=new Uint8Array(64); pt.set(pre,0); for(let i=44;i<64;i++)pt[i]=0x20;             // pad to one block
+  pre.set(hwidTag,44);                                  // 16-byte device tag
+  const pt=new Uint8Array(64); pt.set(pre,0); for(let i=60;i<64;i++)pt[i]=0x20;            // pad to one block
   const nc=new Uint8Array(12); crypto.getRandomValues(nc);
   const ct=cenc(WRAP,nc,pt);
   const full=new Uint8Array(76); full.set(nc,0); full.set(ct,12);
@@ -100,13 +108,20 @@ function makeKey(dur){
 $('unlock').onclick=()=>{ const m=openMaster($('pw').value); if(!m){setL('wrong password','bad');return;} MASTER=m; $('pw').value=''; setL(''); $('lock').classList.add('hide'); $('gen').classList.remove('hide'); buildDur(); };
 $('lockbtn').onclick=()=>{ MASTER=null; $('gen').classList.add('hide'); $('lock').classList.remove('hide'); };
 
+const ID_SNIPPET='local id pcall(function() if gethwid then id=gethwid() end end) if not id then pcall(function() id=game:GetService("RbxAnalyticsService"):GetClientId() end) end if setclipboard then setclipboard(tostring(id)) end print("your id: "..tostring(id))';
+$('idsnip').textContent=ID_SNIPPET;
+$('copysnip').onclick=()=>navigator.clipboard.writeText(ID_SNIPPET);
+
 $('go').onclick=()=>{
   if(!MASTER)return;
   if(selDur<0||selDur>4000000000){ setG('duration too large','bad'); return; }
-  const k=makeKey(selDur>>>0);
-  $('load').textContent='KEY ('+selText+'):\n'+k+'\n\nloadstring(game:HttpGet("'+LOADER_URL+'"))()';
+  const idRaw=($('hwid').value||'').trim();
+  const tag = idRaw ? hx(sha256hex(idRaw).slice(0,32)) : new Uint8Array(16);   // 16-byte tag, zeros = any device
+  const k=makeKey(selDur>>>0, tag);
+  const lock = idRaw ? 'locked to that device' : 'any device';
+  $('load').textContent='KEY ('+selText+', '+lock+'):\n'+k+'\n\nloadstring(game:HttpGet("'+LOADER_URL+'"))()';
   $('result').classList.remove('hide');
-  setG('key ready — '+selText+'. generate as many as you want.','ok');
+  setG('key ready — '+selText+', '+lock+'.','ok');
 };
 $('copy').onclick=()=>navigator.clipboard.writeText('loadstring(game:HttpGet("'+LOADER_URL+'"))()');
 </script>
