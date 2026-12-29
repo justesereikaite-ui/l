@@ -162,13 +162,13 @@ if not loaded then
     return
 end
 
----------------------------------------------------------------- red and blue theme
+---------------------------------------------------------------- black theme with red and blue
 local RED, BLUE = Color3.fromRGB(235, 35, 55), Color3.fromRGB(35, 95, 255)
 Library.AccentColor     = RED
 Library.AccentColorDark = Library:GetDarkerColor(RED)
 Library.OutlineColor    = Color3.fromRGB(30, 62, 165)
-Library.MainColor       = Color3.fromRGB(17, 22, 50)
-Library.BackgroundColor = Color3.fromRGB(10, 13, 32)
+Library.MainColor       = Color3.fromRGB(6, 6, 8)
+Library.BackgroundColor = Color3.fromRGB(14, 14, 19)
 Library.FontColor       = Color3.fromRGB(240, 243, 255)
 Library.RiskColor       = RED
 
@@ -254,26 +254,47 @@ end
 -- Names in the game are looked up at runtime. UNCONFIRMED on the current build: a ModuleScript called
 -- "CosmeticLibrary" with { Type = "...Skin", <gun field> = "..." } entries, and folders called "ViewModels".
 local LIBRARY_MODULE = "CosmeticLibrary"
+local ICON_MODULES   = { LIBRARY_MODULE, "ItemLibrary" } -- both are only read for pictures if they exist
 local GUN_FIELDS     = { "ItemName", "Item", "WeaponName", "Weapon", "GunName", "Gun" }
-local IMAGE_FIELDS   = { "Image", "ImageID", "ImageId", "Icon", "Texture" }
+local IMAGE_FIELDS   = { "Image", "ImageID", "ImageId", "Icon", "IconID", "IconId", "Thumbnail", "Texture" }
 local MAX_ENTRIES    = 20000
 
-local Catalog = { Guns = {}, SkinsByGun = {}, GunOfSkin = {}, Images = {}, Models = {}, Skins = 0, WithModel = 0, Problem = nil }
+local Catalog = { Guns = {}, SkinsByGun = {}, GunOfSkin = {}, Images = {}, Models = {}, Previews = {}, Skins = 0, WithModel = 0, Problem = nil }
+
+-- "AK-47", "AK47" and "ak 47" are the same thing
+local function plainName(name)
+    return (name:lower():gsub("[^%w]", ""))
+end
 
 local function isViewModelContainer(object)
-    return (object:IsA("Folder") or object:IsA("Model")) and object.Name:lower():match("^viewmodels?$") ~= nil
+    return (object:IsA("Folder") or object:IsA("Model")) and plainName(object.Name):match("viewmodels?$") ~= nil
 end
 
 local function assetRoots()
-    local roots = { ReplicatedStorage }
+    local roots = { ReplicatedStorage, game:GetService("StarterPlayer") }
     local playerScripts = LP:FindFirstChildOfClass("PlayerScripts")
     if playerScripts then table.insert(roots, playerScripts) end
     return roots
 end
 
 local function toImage(value)
-    if type(value) == "number" and value > 0 then return ("rbxassetid://%d"):format(value) end
-    if type(value) == "string" and (value:match("^rbxassetid://%d+") or value:match("^rbxthumb://")) then return value end
+    if type(value) == "number" and value > 1e6 then return ("rbxassetid://%.0f"):format(value) end
+    if type(value) ~= "string" then return end
+    if value:match("^rbxthumb://") or value:match("^rbxasset://.+%.%a+$") then return value end
+    local id = value:match("^rbxassetid://(%d+)") or value:match("asset/%?id=(%d+)") or value:match("^(%d%d%d%d%d%d%d+)$")
+    return id and "rbxassetid://" .. id
+end
+
+-- known icon fields first, then anything in the entry that is written as an asset link
+local function entryImage(entry)
+    for _, field in ipairs(IMAGE_FIELDS) do
+        local image = toImage(rawget(entry, field))
+        if image then return image end
+    end
+    for _, value in pairs(entry) do
+        local image = type(value) == "string" and value:find("://", 1, true) and toImage(value)
+        if image then return image end
+    end
 end
 
 local function firstString(entry, fields)
@@ -297,10 +318,8 @@ local function collectSkins(library)
                 if type(kind) == "string" then
                     local gun = firstString(entry, GUN_FIELDS)
                     if kind:lower():find("skin", 1, true) and gun then
-                        local image
-                        for _, field in ipairs(IMAGE_FIELDS) do image = image or toImage(rawget(entry, field)) end
                         local name = type(key) == "string" and key or rawget(entry, "Name")
-                        if type(name) == "string" then table.insert(found, { Name = name, Gun = gun, Image = image }) end
+                        if type(name) == "string" then table.insert(found, { Name = name, Gun = gun, Image = entryImage(entry) }) end
                     end
                 else
                     walk(entry, depth + 1)
@@ -312,32 +331,73 @@ local function collectSkins(library)
     return found
 end
 
-local function findLibraryModule()
+-- pictures for every named entry, keyed by plainName: guns and skins alike
+local function collectImages(library, images)
+    local seen, visited = {}, 0
+    local function walk(node, depth)
+        if seen[node] or depth > 4 then return end
+        seen[node] = true
+        for key, entry in pairs(node) do
+            visited += 1
+            if visited > MAX_ENTRIES then return end
+            if type(entry) == "table" then
+                local image = entryImage(entry)
+                for _, name in ipairs({ key, rawget(entry, "Name") }) do
+                    if image and type(name) == "string" and not images[plainName(name)] then images[plainName(name)] = image end
+                end
+                walk(entry, depth + 1)
+            end
+        end
+    end
+    walk(library, 0)
+end
+
+local function findModule(name)
     for _, object in ipairs(ReplicatedStorage:GetDescendants()) do
-        if object:IsA("ModuleScript") and object.Name == LIBRARY_MODULE then return object end
+        if object:IsA("ModuleScript") and object.Name == name then return object end
     end
 end
 
+-- many executors run scripts at an identity that may not require game modules; identity 2 is what the game itself uses
+local setIdentity = setthreadidentity or setidentity or setthreadcontext or (syn and syn.set_thread_identity)
+local getIdentity = getthreadidentity or getidentity or getthreadcontext or (syn and syn.get_thread_identity)
+local function readModule(module)
+    local ok, result = pcall(require, module)
+    if not ok and setIdentity then
+        local before = 8
+        if getIdentity then before = getIdentity() end
+        pcall(setIdentity, 2)
+        ok, result = pcall(require, module)
+        pcall(setIdentity, before)
+    end
+    return ok and type(result) == "table", result
+end
+
+local function modelOf(name) return Catalog.Models[plainName(name)] end
+local function imageOf(name) return Catalog.Images[plainName(name)] end
+
 local function scanCatalog()
-    local catalog = { Guns = {}, SkinsByGun = {}, GunOfSkin = {}, Images = {}, Models = {}, Skins = 0, WithModel = 0 }
+    local catalog = { Guns = {}, SkinsByGun = {}, GunOfSkin = {}, Images = {}, Models = {}, Previews = {}, Skins = 0, WithModel = 0 }
     for _, root in ipairs(assetRoots()) do
         for _, container in ipairs(root:GetDescendants()) do
             if isViewModelContainer(container) then
                 for _, model in ipairs(container:GetDescendants()) do
-                    if model:IsA("Model") and not catalog.Models[model.Name] and model:FindFirstChildWhichIsA("BasePart", true) then
-                        catalog.Models[model.Name] = model
+                    local key = plainName(model.Name)
+                    if model:IsA("Model") and not catalog.Models[key] and model:FindFirstChildWhichIsA("BasePart", true) then
+                        catalog.Models[key] = model
                     end
                 end
             end
         end
     end
 
-    local module = findLibraryModule()
+    local wanted = {} -- plain names that still need a model for their picture
+    local module = findModule(LIBRARY_MODULE)
     if not module then
         catalog.Problem = LIBRARY_MODULE .. " was not found"
     else
-        local ok, library = pcall(require, module)
-        if not ok or type(library) ~= "table" then
+        local ok, library = readModule(module)
+        if not ok then
             catalog.Problem = "this executor could not read " .. LIBRARY_MODULE
         else
             for _, skin in ipairs(collectSkins(library)) do
@@ -345,14 +405,34 @@ local function scanCatalog()
                     if not catalog.SkinsByGun[skin.Gun] then
                         catalog.SkinsByGun[skin.Gun] = {}
                         table.insert(catalog.Guns, skin.Gun)
+                        wanted[plainName(skin.Gun)] = true
                     end
                     table.insert(catalog.SkinsByGun[skin.Gun], skin.Name)
-                    catalog.GunOfSkin[skin.Name], catalog.Images[skin.Name] = skin.Gun, skin.Image
+                    catalog.GunOfSkin[skin.Name] = skin.Gun
+                    catalog.Images[plainName(skin.Name)] = skin.Image
+                    wanted[plainName(skin.Name)] = true
                     catalog.Skins += 1
-                    if catalog.Models[skin.Name] then catalog.WithModel += 1 end
+                    if catalog.Models[plainName(skin.Name)] then catalog.WithModel += 1 end
                 end
             end
             if catalog.Skins == 0 then catalog.Problem = LIBRARY_MODULE .. " has no skins in the expected format" end
+        end
+    end
+    for _, name in ipairs(ICON_MODULES) do
+        local iconModule = findModule(name)
+        if iconModule then
+            local ok, library = readModule(iconModule)
+            if ok then collectImages(library, catalog.Images) end
+        end
+    end
+    -- models outside the viewmodel folders are good enough for a picture, but are not put on the gun
+    for _, root in ipairs(assetRoots()) do
+        for _, model in ipairs(root:GetDescendants()) do
+            local key = model:IsA("Model") and plainName(model.Name)
+            if key and wanted[key] and not catalog.Models[key] and not catalog.Previews[key]
+                and model:FindFirstChildWhichIsA("BasePart", true) then
+                catalog.Previews[key] = model
+            end
         end
     end
     if not catalog.Problem and catalog.WithModel == 0 then catalog.Problem = "no skin models were found" end
@@ -408,27 +488,77 @@ local function gunFromName(name, catalog)
     return best
 end
 
-local FIRST_PERSON_RANGE = 12
-local function liveViewModels()
-    local camera, models = workspace.CurrentCamera, {}
-    if not camera then return models end
-    local function add(container, checkRange)
-        for _, child in ipairs(container:GetChildren()) do
-            if child:IsA("Model") and child ~= LP.Character and child:FindFirstChildWhichIsA("BasePart", true) then
-                if not checkRange or (child:GetPivot().Position - camera.CFrame.Position).Magnitude <= FIRST_PERSON_RANGE then
-                    table.insert(models, child)
+local FIRST_PERSON_RANGE = 15
+local WIDE_SCAN_RANGE = 6
+local WIDE_SCAN_DELAY = 2
+local wideScanAt, wideScanResult = 0, {}
+
+local function isCharacter(model)
+    return Players:GetPlayerFromCharacter(model) ~= nil
+end
+
+local function nearCamera(model, camera)
+    local part = model:FindFirstChildWhichIsA("BasePart", true)
+    return part ~= nil and (part.Position - camera.CFrame.Position).Magnitude <= FIRST_PERSON_RANGE
+end
+
+local function addModels(container, models, camera, checkRange)
+    if container:IsA("Model") and container:FindFirstChildWhichIsA("BasePart") then
+        if not isCharacter(container) and (not checkRange or nearCamera(container, camera)) then table.insert(models, container) end
+        return
+    end
+    for _, child in ipairs(container:GetChildren()) do
+        if child:IsA("Folder") then
+            addModels(child, models, camera, checkRange)
+        elseif child:IsA("Model") and not isCharacter(child) and child:FindFirstChildWhichIsA("BasePart", true) then
+            if not checkRange or nearCamera(child, camera) then table.insert(models, child) end
+        end
+    end
+end
+
+-- last resort when nothing sits in the usual places: any non-player model with arms right at the camera
+local function wideScan(camera)
+    if os.clock() < wideScanAt then
+        local alive = {}
+        for _, model in ipairs(wideScanResult) do
+            if model:IsDescendantOf(workspace) then table.insert(alive, model) end
+        end
+        return alive
+    end
+    wideScanAt, wideScanResult = os.clock() + WIDE_SCAN_DELAY, {}
+    local added = {}
+    for _, part in ipairs(workspace:GetDescendants()) do
+        if part:IsA("BasePart") and isHandName(part.Name) and (part.Position - camera.CFrame.Position).Magnitude <= WIDE_SCAN_RANGE then
+            local model, character = nil, false
+            local parent = part.Parent
+            while parent and parent ~= workspace do
+                if parent:IsA("Model") then
+                    model = parent
+                    character = character or isCharacter(parent)
                 end
+                parent = parent.Parent
+            end
+            -- training dummies have arms too, but unlike a viewmodel they have a head
+            if model and not character and not added[model] and not model:FindFirstChild("Head", true) then
+                added[model] = true
+                table.insert(wideScanResult, model)
             end
         end
     end
-    add(camera, false)
+    return wideScanResult
+end
+
+local function liveViewModels()
+    local camera, models = workspace.CurrentCamera, {}
+    if not camera then return models end
+    addModels(camera, models, camera, false)
     for _, child in ipairs(workspace:GetChildren()) do
         if isViewModelContainer(child) then
             local firstPerson = child:FindFirstChild("FirstPerson")
-            add(firstPerson or child, firstPerson == nil)
+            addModels(firstPerson or child, models, camera, firstPerson == nil)
         end
     end
-    return models
+    return #models > 0 and models or wideScan(camera)
 end
 
 local OVERLAY_NAME = "LinoriaPackSkin"
@@ -438,7 +568,15 @@ local function change(state, object, property, value)
     local ok, old = pcall(function() return object[property] end)
     if not ok or old == value then return end
     if pcall(function() object[property] = value end) then
-        table.insert(state.Undo, { object, property, old })
+        table.insert(state.Undo, { object, property, old, value })
+    end
+end
+
+-- the game puts its own look back now and then; any other value (hiding the gun while scoping) is left alone
+local function keepChanges(state)
+    for _, undo in ipairs(state.Undo) do
+        local object, property = undo[1], undo[2]
+        if property ~= "Parent" and object[property] == undo[3] then object[property] = undo[4] end
     end
 end
 
@@ -531,6 +669,61 @@ local function releaseViewModel(viewModel)
     end
 end
 
+-- untouched copies of what was in view, used as pictures
+local function copyParts(model, wantHands)
+    local copies = Instance.new("Model")
+    for _, part in ipairs(model:GetDescendants()) do
+        if part:IsA("BasePart") and part.Transparency < 1 and isHandPart(part, model) == wantHands then
+            local wasArchivable = part.Archivable
+            part.Archivable = true
+            local copy = part:Clone()
+            part.Archivable = wasArchivable
+            for _, child in ipairs(copy:GetDescendants()) do
+                if child:IsA("BasePart") or child:IsA("JointInstance") or child:IsA("LuaSourceContainer") then child:Destroy() end
+            end
+            copy.Anchored, copy.LocalTransparencyModifier = true, 0
+            copy.Parent = copies
+        end
+    end
+    if copies:FindFirstChildWhichIsA("BasePart") then return copies end
+    copies:Destroy()
+end
+
+local gunPictures, handsPicture, handsFromCharacter = {}, nil, false
+local function takePictures(viewModel, gun)
+    if active[viewModel] then return end -- already restyled
+    if not gunPictures[gun] then gunPictures[gun] = copyParts(viewModel, false) end
+    if not handsPicture or handsFromCharacter then
+        local hands = copyParts(viewModel, true)
+        if hands then handsPicture, handsFromCharacter = hands, false end
+    end
+end
+
+local function gunOf(viewModel)
+    return gunFromName(viewModel.Name, Catalog) or viewModel.Name
+end
+
+-- your own body's arms, for places where the game shows no viewmodel
+local function updateCharacterHands(character)
+    local state = active[character]
+    if state and state.Version ~= configVersion then
+        releaseViewModel(character)
+        state = nil
+    end
+    if not state then
+        state = { Version = configVersion, Undo = {}, Seen = {}, Hidden = {}, Followers = {}, Hands = 0 }
+        active[character] = state
+    end
+    for _, part in ipairs(character:GetDescendants()) do
+        if not state.Seen[part] and part:IsA("BasePart") and isHandPart(part, character) then
+            state.Seen[part] = true
+            state.Hands += 1
+            stylePart(state, part, Config.Hands)
+        end
+    end
+    keepChanges(state)
+end
+
 local misfits = {}
 local function updateViewModel(viewModel)
     local state = active[viewModel]
@@ -540,12 +733,13 @@ local function updateViewModel(viewModel)
     end
     local gun = state and state.Gun
     if not state then
-        gun = gunFromName(viewModel.Name, Catalog) or viewModel.Name
+        gun = gunOf(viewModel)
+        takePictures(viewModel, gun)
         if not Catalog.SkinsByGun[gun] then seenGuns[gun] = true end
-        state = { Gun = gun, Version = configVersion, Undo = {}, Seen = {}, Hidden = {}, Followers = {} }
+        state = { Gun = gun, Version = configVersion, Undo = {}, Seen = {}, Hidden = {}, Followers = {}, Hands = 0 }
         active[viewModel] = state
         local setup = Config.Guns[gun]
-        local skinModel = setup and setup.Skin and Catalog.Models[setup.Skin]
+        local skinModel = setup and setup.Skin and modelOf(setup.Skin)
         if skinModel then
             state.Overlay, state.Followers = buildOverlay(viewModel, skinModel)
             if state.Overlay then
@@ -568,6 +762,7 @@ local function updateViewModel(viewModel)
             state.Seen[object] = true
             if object:IsA("BasePart") then
                 if isHandPart(object, viewModel) then
+                    state.Hands += 1
                     stylePart(state, object, Config.Hands)
                 elseif state.Overlay then
                     state.Hidden[object] = true
@@ -581,6 +776,7 @@ local function updateViewModel(viewModel)
             end
         end
     end
+    keepChanges(state)
 end
 
 local function releaseAll()
@@ -592,6 +788,10 @@ local function updateSkins()
     for _, viewModel in ipairs(liveViewModels()) do
         live[viewModel] = true
         updateViewModel(viewModel)
+    end
+    if LP.Character then
+        live[LP.Character] = true
+        updateCharacterHands(LP.Character)
     end
     for viewModel in pairs(table.clone(active)) do
         if not live[viewModel] then releaseViewModel(viewModel) end
@@ -623,7 +823,7 @@ task.spawn(function()
 end)
 
 ---------------------------------------------------------------- skin changer: editor panel
-local BLACK, CELL = Color3.fromRGB(6, 6, 8), Color3.fromRGB(18, 18, 24)
+local BLACK, CELL = Library.MainColor, Color3.fromRGB(18, 18, 24)
 local TEXT, DIM = Color3.fromRGB(240, 243, 255), Color3.fromRGB(135, 140, 165)
 
 local function make(class, properties, parent)
@@ -670,7 +870,7 @@ end
 local function scroller(position, size, parent)
     return make("ScrollingFrame", { BackgroundTransparency = 1, Position = position, Size = size, CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
-        ScrollBarThickness = 3, ScrollBarImageColor3 = RED }, parent)
+        ScrollBarThickness = 5, ScrollBarImageColor3 = RED }, parent)
 end
 
 local gunScroll = scroller(UDim2.fromOffset(PAD, HEADER + PAD), UDim2.fromOffset(sideW, bodyH), Panel)
@@ -683,6 +883,11 @@ make("UIGridLayout", { CellPadding = UDim2.fromOffset(4, 4), SortOrder = Enum.So
 local emptyNote = make("TextLabel", { BackgroundTransparency = 1, TextWrapped = true, TextColor3 = DIM, Visible = false,
     Position = skinScroll.Position, Size = UDim2.fromOffset(skinW, 90) }, Panel)
 
+local handsView = make("Frame", { BackgroundColor3 = CELL, Visible = false, Position = UDim2.fromOffset(PAD, HEADER + PAD),
+    Size = UDim2.fromOffset(sideW + skinW + PAD, bodyH) }, Panel)
+outline(handsView, Library.OutlineColor)
+local handsNote = make("TextLabel", { BackgroundTransparency = 1, TextWrapped = true, TextSize = 13, ZIndex = 2,
+    Position = UDim2.new(0, 4, 1, -40), Size = UDim2.new(1, -8, 0, 36) }, handsView)
 local FOOTER = 66
 local styleX = panelW - styleW - PAD
 local styleScroll = scroller(UDim2.fromOffset(styleX, HEADER + PAD), UDim2.fromOffset(styleW, bodyH - FOOTER), Panel)
@@ -692,42 +897,78 @@ local selectedGun = ALL_GUNS
 local draft = newStyle()
 local refresh
 
--- picture of a skin or gun: the game's own icon when it has one, otherwise a 3D preview of the model
-local function addPicture(parent, name, height)
-    if Catalog.Images[name] then
-        make("ImageLabel", { BackgroundTransparency = 1, Image = Catalog.Images[name], ScaleType = Enum.ScaleType.Fit,
-            Size = UDim2.new(1, 0, 0, height) }, parent)
-        return
+-- 3D preview of a model; it is copied, so the source is never moved
+local function addModelPicture(parent, model, size, style)
+    local preview = copyParts(model, false)
+    if model == handsPicture then
+        preview = model:Clone()
+        local unused = { Undo = {} }
+        for _, part in ipairs(preview:GetChildren()) do stylePart(unused, part, style) end
     end
-    local model = Catalog.Models[name]
-    if not model then return end
-    local view = make("ViewportFrame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, height),
-        Ambient = Color3.fromRGB(190, 190, 200), LightColor = Color3.new(1, 1, 1) }, parent)
-    local preview = Instance.new("Model")
-    for _, part in ipairs(model:GetDescendants()) do
-        if part:IsA("BasePart") and part.Transparency < 1 and not isHandPart(part, model) then
-            local wasArchivable = part.Archivable
-            part.Archivable = true
-            local copy = part:Clone()
-            part.Archivable = wasArchivable
-            copy.Anchored = true
-            copy.Parent = preview
-        end
-    end
+    if not preview then return end
+    local view = make("ViewportFrame", { BackgroundTransparency = 1, Size = size, Ambient = Color3.fromRGB(190, 190, 200),
+        LightColor = Color3.new(1, 1, 1), LightDirection = Vector3.new(-1, -1, -1) }, parent)
     preview.Parent = view
-    local center, size = preview:GetBoundingBox()
+    local center, extents = preview:GetBoundingBox()
     local camera = make("Camera", { FieldOfView = 40 }, view)
-    -- look at the gun from its side: along the shorter horizontal axis
-    local side = size.X < size.Z and Vector3.xAxis or Vector3.zAxis
-    local distance = math.max(size.X, size.Y, size.Z) * 1.2 + math.min(size.X, size.Z) / 2
-    camera.CFrame = CFrame.lookAt(center.Position + center:VectorToWorldSpace(side * distance + Vector3.yAxis * size.Y * 0.2), center.Position)
+    -- look from the side: along the shorter horizontal axis
+    local side = extents.X < extents.Z and Vector3.xAxis or Vector3.zAxis
+    local distance = math.max(extents.X, extents.Y, extents.Z) * 1.2 + math.min(extents.X, extents.Z) / 2
+    camera.CFrame = CFrame.lookAt(center.Position + center:VectorToWorldSpace(side * distance + Vector3.yAxis * extents.Y * 0.2), center.Position)
     view.CurrentCamera = camera
+    return view
+end
+
+local IMAGE_TIMEOUT = 4
+-- the 3D preview shows right away and the game's own icon replaces it once that has really loaded
+local function addPicture(parent, name, height)
+    local size = UDim2.new(1, 0, 0, height)
+    local model = modelOf(name) or Catalog.Previews[plainName(name)] or gunPictures[name]
+    local view = model and addModelPicture(parent, model, size)
+    local image = imageOf(name)
+    if image then
+        local icon = make("ImageLabel", { BackgroundTransparency = 1, Image = image, ScaleType = Enum.ScaleType.Fit, Size = size }, parent)
+        task.spawn(function()
+            local thumbnail = image:match("^rbxassetid://(%d+)$")
+            local deadline = os.clock() + IMAGE_TIMEOUT
+            while icon.Parent and not icon.IsLoaded do
+                if os.clock() > deadline then
+                    if not thumbnail then break end
+                    -- decal ids do not load directly, their thumbnail does
+                    icon.Image = ("rbxthumb://type=Asset&id=%s&w=150&h=150"):format(thumbnail)
+                    thumbnail, deadline = nil, os.clock() + IMAGE_TIMEOUT
+                end
+                task.wait(0.1)
+            end
+            if view and icon.Parent and icon.IsLoaded then view.Visible = false end
+        end)
+    elseif not view then
+        make("TextLabel", { BackgroundTransparency = 1, Text = "no picture", TextSize = 11, TextColor3 = DIM, Size = size }, parent)
+    end
 end
 
 local function clearCells(parent)
     for _, child in ipairs(parent:GetChildren()) do
         if child:IsA("TextButton") then child:Destroy() end
     end
+end
+
+local function ownArms()
+    return LP.Character and copyParts(LP.Character, true)
+end
+
+local shownHands
+local function showHands()
+    if shownHands then
+        shownHands:Destroy()
+        shownHands = nil
+    end
+    if not handsPicture then
+        handsPicture = ownArms()
+        handsFromCharacter = handsPicture ~= nil
+    end
+    if handsPicture then shownHands = addModelPicture(handsView, handsPicture, UDim2.new(1, 0, 1, -44), draft) end
+    handsNote.Text = handsPicture and "Preview. Press Set hands to use it." or "No hands in view yet. Hold a gun and open this again."
 end
 
 local gunBorders, skinBorders = {}, {}
@@ -763,7 +1004,7 @@ local function buildSkins()
     end
     addPicture(cell(0, "", "Default", true), selectedGun, 68)
     for index, skin in ipairs(skins) do
-        addPicture(cell(index, skin, skin, Catalog.Models[skin] ~= nil), skin, 68)
+        addPicture(cell(index, skin, skin, modelOf(skin) ~= nil), skin, 68)
     end
 end
 
@@ -785,7 +1026,7 @@ local function buildGuns()
     end
 end
 
--- style column: type, color, transparency
+-- style column; transparency and color come first so they are visible on a phone without scrolling
 local y = 0
 local function caption(text)
     local label = make("TextLabel", { BackgroundTransparency = 1, Text = text, TextXAlignment = Enum.TextXAlignment.Left,
@@ -793,19 +1034,6 @@ local function caption(text)
     y += 20
     return label
 end
-
-local typeBorders = {}
-caption("Type")
-for index, name in ipairs(TYPES) do
-    local left = index % 2 == 1
-    local _, border = button(name, UDim2.new(left and 0 or 0.5, left and 1 or 0, 0, y), UDim2.new(0.5, -5, 0, 26), styleScroll, function()
-        draft.Type = name
-        refresh()
-    end)
-    typeBorders[name] = border
-    if not left or index == #TYPES then y += 30 end
-end
-y += 4
 
 local function slider(text, maximum, onChange)
     local label = caption(text)
@@ -842,13 +1070,26 @@ local function setColor(index, value)
     draft.Color = Color3.fromHSV(math.min(hsv[1] / 360, 0.999), hsv[2] / 100, hsv[3] / 100):ToHex()
     refresh(true)
 end
-local hue = slider("Color", 360, function(value) setColor(1, value) end)
-local saturation = slider("Saturation", 100, function(value) setColor(2, value) end)
-local brightness = slider("Brightness", 100, function(value) setColor(3, value) end)
 local transparency = slider("Transparency", 100, function(value)
     draft.Transparency = math.floor(value + 0.5)
     refresh(true)
 end)
+local hue = slider("Color", 360, function(value) setColor(1, value) end)
+local typeBorders = {}
+caption("Type")
+for index, name in ipairs(TYPES) do
+    local left = index % 2 == 1
+    local _, border = button(name, UDim2.new(left and 0 or 0.5, left and 1 or 0, 0, y), UDim2.new(0.5, -5, 0, 26), styleScroll, function()
+        draft.Type = name
+        refresh()
+    end)
+    typeBorders[name] = border
+    if not left or index == #TYPES then y += 30 end
+end
+y += 4
+
+local saturation = slider("Saturation", 100, function(value) setColor(2, value) end)
+local brightness = slider("Brightness", 100, function(value) setColor(3, value) end)
 transparency.Gradient.Color = ColorSequence.new(BLUE, BLACK)
 local rainbow = {}
 for step = 0, 6 do table.insert(rainbow, ColorSequenceKeypoint.new(step / 6, Color3.fromHSV(math.min(step / 6, 0.999), 1, 1))) end
@@ -868,7 +1109,7 @@ button("Reset", UDim2.fromOffset(styleX, panelH - PAD - 60), UDim2.fromOffset(st
     refresh()
 end)
 
-local gunsTab, gunsBorder, handsTab, handsBorder
+local _, gunsBorder, handsBorder
 function refresh(keepSliders)
     if not keepSliders then
         local h, s, v = Color3.fromHex(draft.Color or "ff2337"):ToHSV()
@@ -888,15 +1129,15 @@ function refresh(keepSliders)
     gunsBorder.Color = editing == "Guns" and RED or Library.OutlineColor
     handsBorder.Color = editing == "Hands" and RED or Library.OutlineColor
     paint()
+    if editing == "Hands" then showHands() end
 end
 
 local function switchTo(mode)
     editing = mode
-    gunScroll.Visible, skinScroll.Visible = mode == "Guns", mode == "Guns"
-    emptyNote.Visible = mode == "Hands"
+    gunScroll.Visible, skinScroll.Visible, handsView.Visible = mode == "Guns", mode == "Guns", mode == "Hands"
+    emptyNote.Visible = false
     if mode == "Hands" then
         draft = table.clone(Config.Hands)
-        emptyNote.Text = "Hands: pick a type, color and transparency on the right, then press Set hands."
     else
         draft = table.clone(Config.Guns[selectedGun] or newStyle())
         buildSkins()
@@ -904,8 +1145,8 @@ local function switchTo(mode)
     refresh()
 end
 
-gunsTab, gunsBorder = button("Guns", UDim2.fromOffset(PAD, 4), UDim2.fromOffset(70, HEADER - 10), Panel, function() switchTo("Guns") end)
-handsTab, handsBorder = button("Hands", UDim2.fromOffset(PAD + 74, 4), UDim2.fromOffset(70, HEADER - 10), Panel, function() switchTo("Hands") end)
+_, gunsBorder = button("Guns", UDim2.fromOffset(PAD, 4), UDim2.fromOffset(70, HEADER - 10), Panel, function() switchTo("Guns") end)
+_, handsBorder = button("Hands", UDim2.fromOffset(PAD + 74, 4), UDim2.fromOffset(70, HEADER - 10), Panel, function() switchTo("Hands") end)
 
 local mouseIconBefore
 local function closePanel()
@@ -922,6 +1163,7 @@ closeButton.Modal = true -- frees the mouse that Rivals locks in first person
 local skinToggle
 local function openPanel(mode)
     if Catalog.Skins == 0 then scanCatalog() end
+    for _, viewModel in ipairs(liveViewModels()) do takePictures(viewModel, gunOf(viewModel)) end
     task.spawn(Library.Toggle, Library, false)
     if mouseIconBefore == nil then mouseIconBefore = UIS.MouseIconEnabled end
     UIS.MouseIconEnabled = true
@@ -940,7 +1182,19 @@ setButton.Activated:Connect(function()
     end
     saveConfig()
     if not Config.Enabled then skinToggle:SetValue(true) end
-    Library:Notify(editing == "Hands" and "Hands set" or (selectedGun .. " set: " .. (draft.Skin or draft.Type)), 2)
+    if editing == "Guns" then
+        Library:Notify(selectedGun .. " set: " .. (draft.Skin or draft.Type), 2)
+        return
+    end
+    pcall(updateSkins)
+    local hands, body = 0, 0
+    for model, state in pairs(active) do
+        if model == LP.Character then body = state.Hands else hands += state.Hands end
+    end
+    local message = hands > 0 and ("Hands set (%d parts)"):format(hands)
+        or "Saved, but there are no hands in view. Hold a gun; if they still do not change, send me Settings > Copy game report"
+    handsNote.Text = message
+    Library:Notify(message .. (hands == 0 and body > 0 and (" (your character's arms: %d parts)"):format(body) or ""), hands > 0 and 2 or 7)
 end)
 
 ---------------------------------------------------------------- report of what the game really contains
@@ -955,11 +1209,11 @@ local function buildReport()
             tree(child, depth + 1, maxDepth)
         end
     end
-    local module = findLibraryModule()
+    local module = findModule(LIBRARY_MODULE)
     if module then
         table.insert(out, "\n== " .. module:GetFullName())
-        local ok, library = pcall(require, module)
-        if ok and type(library) == "table" then
+        local ok, library = readModule(module)
+        if ok then
             local kinds, seen = {}, {}
             local function walk(node, path, depth)
                 if seen[node] or depth > 4 then return end
@@ -1060,6 +1314,8 @@ Library:OnUnload(function()
     releaseAll()
     closePanel()
     panelGui:Destroy()
+    for _, picture in pairs(gunPictures) do picture:Destroy() end
+    if handsPicture then handsPicture:Destroy() end
     genv.LinoriaPackUnload = nil
 end)
 genv.LinoriaPackUnload = function() Library:Unload() end
