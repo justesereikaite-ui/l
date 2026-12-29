@@ -37,14 +37,37 @@ local GameNames = {
     FirstPersonRoot = { "ViewModels", "FirstPerson" }, -- under Workspace; CurrentCamera is the fallback
 }
 
+if not game:IsLoaded() then game.Loaded:Wait() end
 local Players      = game:GetService("Players")
+while not Players.LocalPlayer do task.wait() end
 local RunService   = game:GetService("RunService")
 local UIS          = game:GetService("UserInputService")
 local Http         = game:GetService("HttpService")
 local CoreGui      = game:GetService("CoreGui")
 local LP           = Players.LocalPlayer
 
-local env = getgenv()
+---------------------------------------------------------------- boot screen: progress, or the error that stopped the script
+local bootGui = Instance.new("ScreenGui")
+bootGui.Name, bootGui.ResetOnSpawn, bootGui.DisplayOrder = "RivalsRedBoot", false, 2000
+if not pcall(function() bootGui.Parent = gethui and gethui() or CoreGui end) or not bootGui.Parent then
+    bootGui.Parent = LP:WaitForChild("PlayerGui")
+end
+local bootLabel = Instance.new("TextButton")
+bootLabel.AnchorPoint, bootLabel.Position = Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, 60)
+bootLabel.Size, bootLabel.AutomaticSize = UDim2.fromOffset(340, 34), Enum.AutomaticSize.Y
+bootLabel.BackgroundColor3, bootLabel.TextColor3 = Color3.fromRGB(18, 13, 14), Color3.fromRGB(255, 255, 255)
+bootLabel.BorderColor3, bootLabel.TextWrapped, bootLabel.TextSize = Color3.fromRGB(220, 30, 45), true, 14
+bootLabel.Parent = bootGui
+local bootStep = ""
+local function boot(step)
+    bootStep = step
+    bootLabel.Text = "Rivals Red: " .. step .. "..."
+end
+boot("starting")
+
+-- everything below runs through xpcall at the end of the file
+local function main()
+local env = getgenv and getgenv() or _G
 if type(env.RivalsRedUnload) == "function" then pcall(env.RivalsRedUnload) end
 
 local queueTeleport = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
@@ -150,7 +173,14 @@ end
 local function loadModule(key)
     local inst, missing = findPath(GameNames[key], 5)
     if not inst then Status[key] = "missing: " .. tostring(missing); return end
-    local ok, result = pcall(require, inst)
+    local done, ok, result = false, nil, nil
+    task.spawn(function()
+        ok, result = pcall(require, inst)
+        done = true
+    end)
+    local deadline = os.clock() + 8
+    while not done and os.clock() < deadline do task.wait() end
+    if not done then Status[key] = "require timed out"; return end
     if not ok then Status[key] = "require failed: " .. tostring(result); return end
     if type(result) ~= "table" then Status[key] = "not a table"; return end
     Game[key] = result
@@ -209,16 +239,33 @@ local function isTeammate(player)
 end
 
 ---------------------------------------------------------------- UI
-local Library = loadstring(game:HttpGet(LINORIA .. "Library.lua"))()
-local ThemeManager = loadstring(game:HttpGet(LINORIA .. "addons/ThemeManager.lua"))()
-local SaveManager = loadstring(game:HttpGet(LINORIA .. "addons/SaveManager.lua"))()
+local function download(file)
+    local url = LINORIA .. file
+    local ok, body = pcall(function() return game:HttpGet(url) end)
+    local send = request or http_request or (syn and syn.request) or (http and http.request)
+    if not (ok and type(body) == "string" and #body > 0) and send then
+        local response = send({ Url = url, Method = "GET" })
+        ok, body = response.StatusCode == 200, response.Body
+    end
+    if not ok or type(body) ~= "string" or #body == 0 then error("could not download " .. file .. ": " .. tostring(body), 0) end
+    local chunk, problem = loadstring(body)
+    if not chunk then error("could not load " .. file .. ": " .. tostring(problem), 0) end
+    return chunk()
+end
+
+boot("downloading Linoria")
+local Library = download("Library.lua")
+-- themes and configs need the executor's file functions; the menu works without them
+local addonsOk, ThemeManager, SaveManager = pcall(function()
+    return download("addons/ThemeManager.lua"), download("addons/SaveManager.lua")
+end)
+local addonError = not addonsOk and tostring(ThemeManager) or nil
+boot("building the menu")
 local Toggles, Options = Library.Toggles, Library.Options
 
 local RED = { FontColor = "ffffff", MainColor = "1c1416", AccentColor = "dc1e2d", BackgroundColor = "120d0e", OutlineColor = "46181e" }
 for field, hex in pairs(RED) do Library[field] = Color3.fromHex(hex) end
 Library.AccentColorDark = Library:GetDarkerColor(Library.AccentColor)
-ThemeManager.BuiltInThemes.Red = { 0, RED }
-ThemeManager.DefaultTheme = "Red"
 
 -- no Size: Linoria's own default is kept, and Resizable is off so it never changes
 local Window = Library:CreateWindow({ Title = "Rivals Red", Center = true, AutoShow = true, Resizable = false,
@@ -862,13 +909,14 @@ local function applyLook(part, look)
     local flat = look.material ~= nil or look.color ~= nil
     if look.material then setOverride(part, "Material", look.material) else clearOverride(part, "Material") end
     if look.color then setOverride(part, "Color", look.color) else clearOverride(part, "Color") end
-    -- the texture would cover both the color and the ForceField glow
+    -- the texture would cover the color, but ForceField is drawn from it and is invisible without one
+    local dropTexture = flat and look.material ~= Enum.Material.ForceField
     if part:IsA("MeshPart") then
-        if flat then setOverride(part, "TextureID", "") else clearOverride(part, "TextureID") end
+        if dropTexture then setOverride(part, "TextureID", "") else clearOverride(part, "TextureID") end
     end
     for _, child in ipairs(part:GetChildren()) do
         if child:IsA("SpecialMesh") then
-            if flat then setOverride(child, "TextureId", "") else clearOverride(child, "TextureId") end
+            if dropTexture then setOverride(child, "TextureId", "") else clearOverride(child, "TextureId") end
         elseif flat and child:IsA("SurfaceAppearance") then
             hiddenSurfaces[child] = part
             child.Parent = nil
@@ -922,7 +970,7 @@ local statusLabel = StatusBox:AddLabel("Loading modules...", true)
 local function updateStatus()
     local lines = {}
     for _, key in ipairs({ "FighterController", "Utility", "CosmeticLibrary", "ItemLibrary", "EnumLibrary", "ClientItem",
-        "SilentAim", "UnlockAll", "SkinApply" }) do
+        "SilentAim", "UnlockAll", "SkinApply", "Configs" }) do
         if Status[key] then table.insert(lines, key .. ": " .. Status[key]) end
     end
     if Game.FighterController then
@@ -993,14 +1041,25 @@ Library.ToggleKeybind = Options.MenuKeybind
 MenuBox:AddLabel("Mobile: use the Toggle UI button.", true)
 MenuBox:AddButton({ Text = "Unload", Func = function() Library:Unload() end })
 
-ThemeManager:SetLibrary(Library)
-SaveManager:SetLibrary(Library)
-ThemeManager:SetFolder(FOLDER)
-SaveManager:SetFolder(FOLDER)
-SaveManager:IgnoreThemeSettings()
-SaveManager:SetIgnoreIndexes({ "MenuKeybind" })
-SaveManager:BuildConfigSection(Tabs.Settings)
-ThemeManager:ApplyToTab(Tabs.Settings)
+if addonsOk then
+    local ok, problem = pcall(function()
+        ThemeManager.BuiltInThemes.Red = { 0, RED }
+        ThemeManager.DefaultTheme = "Red"
+        ThemeManager:SetLibrary(Library)
+        SaveManager:SetLibrary(Library)
+        ThemeManager:SetFolder(FOLDER)
+        SaveManager:SetFolder(FOLDER)
+        SaveManager:IgnoreThemeSettings()
+        SaveManager:SetIgnoreIndexes({ "MenuKeybind" })
+        SaveManager:BuildConfigSection(Tabs.Settings)
+        ThemeManager:ApplyToTab(Tabs.Settings)
+    end)
+    if not ok then addonsOk, addonError = false, tostring(problem) end
+end
+if not addonsOk then
+    Status.Configs = "unavailable: " .. addonError
+    Library:Notify("Configs and themes are off: this executor's file functions are missing or blocked", 8)
+end
 
 ---------------------------------------------------------------- lifecycle
 Library:OnUnload(function()
@@ -1016,6 +1075,7 @@ Library:OnUnload(function()
 end)
 env.RivalsRedUnload = function() Library:Unload() end
 
+boot("reading game modules")
 loadSkins()
 for _, key in ipairs({ "FighterController", "Utility", "CosmeticLibrary", "ItemLibrary", "EnumLibrary", "ClientItem" }) do
     loadModule(key)
@@ -1063,5 +1123,19 @@ task.spawn(function()
     end
 end)
 
-SaveManager:LoadAutoloadConfig()
+if addonsOk then pcall(SaveManager.LoadAutoloadConfig, SaveManager) end
 Library:Notify("Rivals Red loaded", 4)
+end -- main
+
+local ok, problem = xpcall(main, function(err) return tostring(err) .. "\n" .. debug.traceback() end)
+if ok then
+    bootGui:Destroy()
+else
+    local text = ("Rivals Red stopped while %s:\n%s"):format(bootStep, problem)
+    warn(text)
+    bootLabel.Text = text .. "\n\n" .. (setclipboard and "Tap to copy and close" or "Tap to close")
+    bootLabel.Activated:Connect(function()
+        if setclipboard then pcall(setclipboard, text) end
+        bootGui:Destroy()
+    end)
+end
