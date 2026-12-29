@@ -19,31 +19,54 @@ local LocalPlayer      = Players.LocalPlayer
 if type(getgenv().antiwareUnload) == "function" then pcall(getgenv().antiwareUnload) end
 
 ---------------------------------------------------------------- touch support
--- Linoria only reacts to MouseButton1, so its source is patched before loading:
--- a touch counts as a click and a held finger counts as a held mouse button.
-local touchCount = 0
-getgenv().antiwareTouchHeld = false
-local touchConns = {
-    UserInputService.TouchStarted:Connect(function()
-        touchCount += 1
-        getgenv().antiwareTouchHeld = true
-    end),
-    UserInputService.TouchEnded:Connect(function()
-        touchCount = math.max(touchCount - 1, 0)
-        getgenv().antiwareTouchHeld = touchCount > 0
-    end),
-}
+-- Linoria only reacts to MouseButton1 and reads Player:GetMouse(), so its source is patched
+-- before loading: taps count as clicks and the pointer position follows the finger.
+local finger        -- InputObject of the touch driving the menu, nil after a mouse click
+local fingerDown = false
+
+-- claim: the input landed on a menu element, so it takes over from any other finger
+-- (for example one already resting on the movement stick).
+local function pointer(input, claim)
+    if input.UserInputType == Enum.UserInputType.Touch then
+        if claim or not fingerDown then finger, fingerDown = input, true end
+    elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+        finger, fingerDown = nil, false
+    end
+end
+getgenv().antiwareClaim = function(input) pointer(input, true) end
+getgenv().antiwareSeen = function(input) pointer(input, false) end
+getgenv().antiwareHeld = function() return fingerDown end
+
+local realMouse = LocalPlayer:GetMouse()
+getgenv().antiwareMouse = setmetatable({}, { __index = function(_, key)
+    if finger and (key == "X" or key == "Y") then return finger.Position[key] end
+    return realMouse[key]
+end })
+
+local touchEnded = UserInputService.TouchEnded:Connect(function(input)
+    if input == finger then fingerDown = false end
+end)
 
 local function loadLibrary()
     local source = game:HttpGet(LINORIA .. "Library.lua")
-    local clicks, notClicks, holds
-    source, clicks = source:gsub("Input%.UserInputType == Enum%.UserInputType%.MouseButton1",
+    local function patch(pattern, replacement)
+        local patched, count = source:gsub(pattern, replacement)
+        assert(count > 0, "antiware: touch patch did not match Library.lua: " .. pattern)
+        source = patched
+    end
+
+    patch("local Mouse = LocalPlayer:GetMouse%(%);", "local Mouse = getgenv().antiwareMouse;")
+    patch("Input%.UserInputType == Enum%.UserInputType%.MouseButton1",
         "(Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch)")
-    source, notClicks = source:gsub("Input%.UserInputType ~= Enum%.UserInputType%.MouseButton1",
+    patch("Input%.UserInputType ~= Enum%.UserInputType%.MouseButton1",
         "(Input.UserInputType ~= Enum.UserInputType.MouseButton1 and Input.UserInputType ~= Enum.UserInputType.Touch)")
-    source, holds = source:gsub("InputService:IsMouseButtonPressed%(Enum%.UserInputType%.MouseButton1%)",
-        "(InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or getgenv().antiwareTouchHeld)")
-    assert(clicks > 0 and notClicks > 0 and holds > 0, "antiware: touch patch did not match Library.lua")
+    patch("InputService:IsMouseButtonPressed%(Enum%.UserInputType%.MouseButton1%)",
+        "(InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or getgenv().antiwareHeld())")
+    -- every InputBegan handler records the finger first: elements claim it, global listeners only watch
+    patch("(([%w_%.]+)%.InputBegan:Connect%(function%(Input[%w_, ]*%))", function(handler, owner)
+        local record = owner == "InputService" and "antiwareSeen" or "antiwareClaim"
+        return handler .. " getgenv()." .. record .. "(Input);"
+    end)
     return loadstring(source)()
 end
 
@@ -65,23 +88,9 @@ local Window = Library:CreateWindow({
 
 local Tabs = {
     Main = Window:AddTab("Main"),
-    Settings = Window:AddTab("UI Settings"),
+    HvH = Window:AddTab("HvH"),
+    Settings = Window:AddTab("Settings"),
 }
-
--- Example controls: they hold a value in Toggles/Options but drive nothing yet.
-local Controls = Tabs.Main:AddLeftGroupbox("Examples")
-Controls:AddToggle("ExampleToggle", { Text = "Toggle", Default = true })
-    :AddKeyPicker("ExampleKey", { Default = "MB2", Mode = "Hold", Text = "Toggle key" })
-Controls:AddToggle("ExampleToggle2", { Text = "Second toggle", Default = false })
-Controls:AddSlider("ExampleSlider", { Text = "Slider", Default = 90, Min = 0, Max = 360, Rounding = 0 })
-Controls:AddDivider()
-Controls:AddButton("Button", function() Library:Notify("antiware: button pressed", 3) end)
-
-local Pickers = Tabs.Main:AddRightGroupbox("Pickers")
-Pickers:AddDropdown("ExampleDropdown", { Text = "Dropdown", Values = { "Head", "Torso", "Closest" }, Default = 1 })
-Pickers:AddDropdown("ExampleMulti", { Text = "Multi dropdown", Values = { "Box", "Name", "Health", "Distance" }, Multi = true, Default = 1 })
-Pickers:AddInput("ExampleInput", { Text = "Text box", Placeholder = "type here" })
-Pickers:AddLabel("Color"):AddColorPicker("ExampleColor", { Default = hex("AccentColor"), Title = "Color" })
 
 ---------------------------------------------------------------- UI settings
 local Menu = Tabs.Settings:AddLeftGroupbox("Menu")
@@ -155,7 +164,7 @@ openButton.MouseButton1Click:Connect(function() task.spawn(Library.Toggle) end)
 ---------------------------------------------------------------- unload
 Library:OnUnload(function()
     watermarkConn:Disconnect()
-    for _, c in ipairs(touchConns) do c:Disconnect() end
+    touchEnded:Disconnect()
     buttonGui:Destroy()
     Library.Unloaded = true
     getgenv().antiwareUnload = nil
