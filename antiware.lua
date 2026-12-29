@@ -1,5 +1,5 @@
 -- antiware: LinoriaLib menu with a red theme.
--- Open/close: End, or the on-screen "AW" button.
+-- Open/close: End, or the on-screen "Toggle UI" button. "Lock UI" stops the menu being dragged.
 -- Needs game:HttpGet and loadstring. Configs and themes also need the executor file functions.
 
 local LINORIA_COMMIT = "1be38aa599bb1f6a7c28f47e6fc13ade52dd0acd"
@@ -56,6 +56,8 @@ local function loadLibrary()
     end
 
     patch("local Mouse = LocalPlayer:GetMouse%(%);", "local Mouse = getgenv().antiwareMouse;")
+    -- every draggable Linoria frame goes through this check, so "Lock UI" covers all of them
+    patch("if ObjPos%.Y > %(Cutoff or 40%) then", "if getgenv().antiwareLocked or ObjPos.Y > (Cutoff or 40) then")
     patch("Input%.UserInputType == Enum%.UserInputType%.MouseButton1",
         "(Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch)")
     patch("Input%.UserInputType ~= Enum%.UserInputType%.MouseButton1",
@@ -92,6 +94,54 @@ local Tabs = {
     Settings = Window:AddTab("Settings"),
 }
 
+---------------------------------------------------------------- on-screen buttons
+-- Built before the optional parts below, so an error there cannot leave the menu without them.
+local buttonGui = Instance.new("ScreenGui")
+buttonGui.Name = "antiwareButtons"
+buttonGui.ResetOnSpawn = false
+buttonGui.DisplayOrder = 999
+local protect = protectgui or (syn and syn.protect_gui)
+if protect then protect(buttonGui) end
+
+local function screenButton(text, offsetY)
+    local button = Instance.new("TextButton")
+    button.AnchorPoint = Vector2.new(0, 0.5)
+    button.Position = UDim2.new(0, 10, 0.3, offsetY) -- the keybind list owns (10, 0.5)
+    button.Size = UDim2.fromOffset(96, 36)
+    button.BackgroundColor3 = hex("MainColor")
+    button.BorderColor3 = hex("AccentColor")
+    button.Font = Enum.Font.Code
+    button.TextSize = 16
+    button.TextColor3 = hex("FontColor")
+    button.Text = text
+    button.Parent = buttonGui
+    return button
+end
+
+local toggleButton = screenButton("Toggle UI", -22)
+local lockButton = screenButton("Lock UI", 22)
+buttonGui.Parent = CoreGui
+
+getgenv().antiwareLocked = false
+toggleButton.MouseButton1Click:Connect(function() task.spawn(Library.Toggle) end)
+lockButton.MouseButton1Click:Connect(function()
+    local locked = not getgenv().antiwareLocked
+    getgenv().antiwareLocked = locked
+    lockButton.Text = locked and "Unlock UI" or "Lock UI"
+    lockButton.TextColor3 = hex(locked and "AccentColor" or "FontColor")
+end)
+
+---------------------------------------------------------------- unload
+local watermarkConn
+Library:OnUnload(function()
+    if watermarkConn then watermarkConn:Disconnect() end
+    touchEnded:Disconnect()
+    buttonGui:Destroy()
+    Library.Unloaded = true
+    getgenv().antiwareUnload = nil
+end)
+getgenv().antiwareUnload = function() Library:Unload() end
+
 ---------------------------------------------------------------- UI settings
 local Menu = Tabs.Settings:AddLeftGroupbox("Menu")
 Menu:AddButton("Unload", function() Library:Unload() end)
@@ -103,8 +153,7 @@ Library.ToggleKeybind = Options.MenuKeybind
 Toggles.ShowWatermark:OnChanged(function() Library:SetWatermarkVisibility(Toggles.ShowWatermark.Value) end)
 Toggles.ShowKeybinds:OnChanged(function() Library.KeybindFrame.Visible = Toggles.ShowKeybinds.Value end)
 
-local hasFiles = isfile and isfolder and makefolder and writefile and readfile and listfiles
-if hasFiles then
+local function setupManagers()
     local ThemeManager = loadstring(game:HttpGet(LINORIA .. "addons/ThemeManager.lua"))()
     local SaveManager = loadstring(game:HttpGet(LINORIA .. "addons/SaveManager.lua"))()
 
@@ -120,6 +169,11 @@ if hasFiles then
     SaveManager:BuildConfigSection(Tabs.Settings)
     ThemeManager:ApplyToTab(Tabs.Settings)
     SaveManager:LoadAutoloadConfig()
+end
+
+if isfile and isfolder and makefolder and writefile and readfile and listfiles then
+    local ok, err = pcall(setupManagers)
+    if not ok then Library:Notify("antiware: configs/themes failed: " .. tostring(err), 10) end
 else
     Library:Notify("antiware: executor has no file functions, configs and themes are off", 8)
 end
@@ -129,7 +183,7 @@ Library:SetWatermarkVisibility(Toggles.ShowWatermark.Value)
 ---------------------------------------------------------------- watermark
 Library:SetWatermark("antiware | -- fps")
 local frames, last = 0, os.clock()
-local watermarkConn = RunService.RenderStepped:Connect(function()
+watermarkConn = RunService.RenderStepped:Connect(function()
     frames += 1
     local now = os.clock()
     if now - last >= 0.5 then
@@ -139,34 +193,3 @@ local watermarkConn = RunService.RenderStepped:Connect(function()
         frames, last = 0, now
     end
 end)
-
----------------------------------------------------------------- on-screen open/close button
-local buttonGui = Instance.new("ScreenGui")
-buttonGui.Name = "antiwareButton"
-buttonGui.ResetOnSpawn = false
-local protect = protectgui or (syn and syn.protect_gui)
-if protect then protect(buttonGui) end
-
-local openButton = Instance.new("TextButton")
-openButton.AnchorPoint = Vector2.new(0, 0.5)
-openButton.Position = UDim2.new(0, 10, 0.3, 0) -- the keybind list owns (10, 0.5)
-openButton.Size = UDim2.fromOffset(46, 46)
-openButton.BackgroundColor3 = hex("MainColor")
-openButton.BorderColor3 = hex("AccentColor")
-openButton.Font = Enum.Font.Code
-openButton.TextSize = 18
-openButton.TextColor3 = hex("AccentColor")
-openButton.Text = "AW"
-openButton.Parent = buttonGui
-buttonGui.Parent = CoreGui
-openButton.MouseButton1Click:Connect(function() task.spawn(Library.Toggle) end)
-
----------------------------------------------------------------- unload
-Library:OnUnload(function()
-    watermarkConn:Disconnect()
-    touchEnded:Disconnect()
-    buttonGui:Destroy()
-    Library.Unloaded = true
-    getgenv().antiwareUnload = nil
-end)
-getgenv().antiwareUnload = function() Library:Unload() end
