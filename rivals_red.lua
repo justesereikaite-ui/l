@@ -29,7 +29,9 @@ local GameNames = {
     ItemOwner       = "ClientFighter",     -- item.ClientFighter.Player
     TeamAttribute   = "TeamID",            -- attribute on Player
 
-    ItemFireStart   = nil,                 -- method on the equipped item; nil = trigger bot clicks the mouse
+    -- Methods on the equipped item that start and stop firing. nil = look for a Start*/Stop* Shoot or Fire pair on the
+    -- item at runtime; Settings > Game status shows which pair is used, or that none was found (then the mouse is clicked).
+    ItemFireStart   = nil,
     ItemFireStop    = nil,
 
     HeadParts = { "HitboxHead", "Head" },
@@ -224,12 +226,63 @@ local function getFighter(player)
     return ok and type(fighter) == "table" and fighter or nil
 end
 
+-- some game objects raise on unknown keys
+local function field(object, key)
+    if type(object) ~= "table" then return nil end
+    local ok, value = pcall(function() return object[key] end)
+    return ok and value or nil
+end
+
+local function fighterPlayer(fighter)
+    local player = field(fighter, "Player")
+    return typeof(player) == "Instance" and player:IsA("Player") and player or nil
+end
+
+-- the model a fighter controls: entity model first, then any humanoid model it holds, then its player's character
+local function fighterModel(fighter)
+    local entity = field(fighter, GameNames.FighterEntity)
+    local model = field(entity, GameNames.EntityModel)
+    if typeof(model) == "Instance" and model:IsA("Model") and model.Parent then return model end
+    for _, source in ipairs({ entity or false, fighter }) do
+        if type(source) == "table" then
+            for _, value in pairs(source) do
+                if typeof(value) == "Instance" and value:IsA("Model") and value.Parent
+                    and value:FindFirstChildOfClass("Humanoid") then
+                    return value
+                end
+            end
+        end
+    end
+    local player = fighterPlayer(fighter)
+    return player and player.Character
+end
+
+-- every fighter FighterController knows: one per player, plus the ones in its own lists (bots have no player)
+-- returns a list of { fighter, player or nil }
+local function allFighters()
+    local controller, list, seen = Game.FighterController, {}, {}
+    if not controller then return list end
+    local function add(fighter, player)
+        if fighter and not seen[fighter] then
+            seen[fighter] = true
+            table.insert(list, { fighter = fighter, player = player })
+        end
+    end
+    for _, player in ipairs(Players:GetPlayers()) do add(getFighter(player), player) end
+    for _, container in pairs(controller) do
+        if type(container) == "table" and not seen[container] then
+            for _, entry in pairs(container) do
+                if type(entry) ~= "table" or not (field(entry, GameNames.FighterEntity) or fighterPlayer(entry)) then break end
+                add(entry, fighterPlayer(entry))
+            end
+        end
+    end
+    return list
+end
+
 local function characterOf(player)
     local fighter = getFighter(player)
-    local entity = fighter and fighter[GameNames.FighterEntity]
-    local model = type(entity) == "table" and entity[GameNames.EntityModel]
-    if typeof(model) == "Instance" and model:IsA("Model") and model.Parent then return model end
-    return player.Character
+    return fighter and fighterModel(fighter) or player.Character
 end
 
 local function isTeammate(player)
@@ -360,14 +413,18 @@ local function trainingDummies()
     return dummies
 end
 
+-- targets of silent aim and trigger bot, taken from FighterController; dummies are plain models without a fighter
 local function enemyModels()
-    local list, own = {}, characterOf(LP)
-    local playerModels = {}
-    for _, player in ipairs(Players:GetPlayers()) do
-        local model = characterOf(player)
-        if model then
-            playerModels[model] = true
-            if player ~= LP and isAlive(model) and not (on("TeamCheck") and isTeammate(player)) then
+    local list, known = {}, {}
+    local me = getFighter(LP)
+    if not me then return list end
+    for _, entry in ipairs(allFighters()) do
+        local fighter, player = entry.fighter, entry.player
+        local model = fighterModel(fighter) or (player and player.Character)
+        if model and not known[model] then
+            known[model] = true
+            if fighter ~= me and player ~= LP and isAlive(model)
+                and not (player and on("TeamCheck") and isTeammate(player)) then
                 table.insert(list, model)
             end
         end
@@ -375,7 +432,7 @@ local function enemyModels()
     if on("TargetDummies") then
         local viewRoot = firstPersonRoot()
         for _, model in ipairs(trainingDummies()) do
-            if model ~= own and not playerModels[model] and model:IsDescendantOf(workspace)
+            if not known[model] and model:IsDescendantOf(workspace)
                 and not model:IsDescendantOf(viewRoot) and isAlive(model) then
                 table.insert(list, model)
             end
@@ -471,6 +528,10 @@ end
 
 local function applySilentAim()
     if on("SilentAim") then
+        if not Game.FighterController then
+            Status.SilentAim = "off: FighterController not loaded"
+            return
+        end
         if restoreRaycast or not Game.Utility then return end
         restoreRaycast = swap(Game.Utility, GameNames.Raycast, function(original)
             return function(...)
@@ -489,7 +550,7 @@ end
 
 ---------------------------------------------------------------- trigger bot
 local triggerState = { held = false }
-local pressedItem
+local pressed -- { item, stop } while a fighter item is firing
 
 local function sendMouse(down)
     if down and mouse1press then return mouse1press() end
@@ -498,24 +559,56 @@ local function sendMouse(down)
     game:GetService("VirtualInputManager"):SendMouseButtonEvent(center.X, center.Y, 0, down, game, 0)
 end
 
-local function setFire(down)
-    if GameNames.ItemFireStart and GameNames.ItemFireStop then
-        if down then
-            local fighter = getFighter(LP)
-            pressedItem = fighter and fighter[GameNames.EquippedItem]
-        end
-        local method = pressedItem and pressedItem[down and GameNames.ItemFireStart or GameNames.ItemFireStop]
-        if type(method) == "function" then return method(pressedItem) end
-        return
+-- fire methods of the item the local fighter holds
+local function fireMethods(item)
+    if type(item) ~= "table" then return nil end
+    local start, stop = GameNames.ItemFireStart, GameNames.ItemFireStop
+    if start and stop then
+        if type(field(item, start)) == "function" and type(field(item, stop)) == "function" then return start, stop end
+        return nil
     end
-    sendMouse(down)
+    for _, verb in ipairs({ "Shooting", "Shoot", "Firing", "Fire" }) do
+        for _, ending in ipairs({ "Stop", "Finish", "End" }) do
+            if type(field(item, "Start" .. verb)) == "function" and type(field(item, ending .. verb)) == "function" then
+                return "Start" .. verb, ending .. verb
+            end
+        end
+    end
+    return nil
+end
+
+local function setFire(down)
+    if down then
+        local item = field(getFighter(LP), GameNames.EquippedItem)
+        local start, stop = fireMethods(item)
+        if start then
+            local ok, problem = pcall(item[start], item)
+            if ok then
+                pressed = { item = item, stop = stop }
+                Status.Fire = "FighterController item:" .. start .. "()"
+                return
+            end
+            Status.Fire = "item:" .. start .. "() failed, clicking instead: " .. tostring(problem)
+        else
+            Status.Fire = item and "no fire method on the equipped item, clicking instead"
+                or "LocalFighter." .. GameNames.EquippedItem .. " not found, clicking instead"
+        end
+        sendMouse(true)
+    elseif pressed then
+        local held = pressed
+        pressed = nil
+        held.item[held.stop](held.item)
+    else
+        sendMouse(false)
+    end
 end
 
 local skinPanelOpen = false
 local function canTrigger()
     if not on("TriggerBot") or Library.Toggled or skinPanelOpen or UIS:GetFocusedTextBox() then return false end
     if isrbxactive and not isrbxactive() then return false end
-    local own = characterOf(LP)
+    local me = getFighter(LP)
+    local own = me and fighterModel(me)
     return own ~= nil and isAlive(own)
 end
 
@@ -970,11 +1063,14 @@ local statusLabel = StatusBox:AddLabel("Loading modules...", true)
 local function updateStatus()
     local lines = {}
     for _, key in ipairs({ "FighterController", "Utility", "CosmeticLibrary", "ItemLibrary", "EnumLibrary", "ClientItem",
-        "SilentAim", "UnlockAll", "SkinApply", "Configs" }) do
+        "SilentAim", "UnlockAll", "SkinApply", "Fire", "Configs" }) do
         if Status[key] then table.insert(lines, key .. ": " .. Status[key]) end
     end
     if Game.FighterController then
-        table.insert(lines, "Local fighter: " .. (getFighter(LP) and "found" or "not found"))
+        local me = getFighter(LP)
+        table.insert(lines, "Local fighter: " .. (me and "found" or "not found"))
+        table.insert(lines, "Fighters: " .. #allFighters() .. ", targets: " .. #enemyModels())
+        table.insert(lines, "Equipped item: " .. tostring(field(field(me, GameNames.EquippedItem), "Name") or "not found"))
     end
     statusLabel:SetText(table.concat(lines, "\n"))
 end
@@ -1086,7 +1182,13 @@ if Game.CosmeticLibrary and type(Game.CosmeticLibrary.Cosmetics) == "table"
     skinsByWeapon, weaponNames = Pure.groupSkins(Game.CosmeticLibrary.Cosmetics, Game.ItemLibrary.Items)
 end
 
-Toggles.SilentAim:OnChanged(function() applySilentAim(); updateStatus() end)
+local function needFighters(id)
+    if on(id) and not Game.FighterController then
+        Library:Notify("FighterController: " .. tostring(Status.FighterController), 8)
+    end
+end
+Toggles.SilentAim:OnChanged(function() applySilentAim(); needFighters("SilentAim"); updateStatus() end)
+Toggles.TriggerBot:OnChanged(function() needFighters("TriggerBot"); updateStatus() end)
 Toggles.SkinChanger:OnChanged(function() applySkinChanger(); updateStatus() end)
 applySilentAim()
 applySkinChanger()
